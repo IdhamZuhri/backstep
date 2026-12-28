@@ -20,6 +20,8 @@ export interface Reply { status: number; headers: Record<string, unknown>; text:
 
 /** Unlike fetch, this sends the path, Host and Origin exactly as given. */
 export function send(port: number, method: string, path: string, headers: Record<string, string> = {}, body?: string | Uint8Array): Promise<Reply> {
+  // Node does not add a length to DELETE requests by itself.
+  if (body !== undefined) headers = { 'content-length': String(Buffer.byteLength(body)), ...headers }
   return new Promise((resolve, reject) => {
     const req = request({ host: '127.0.0.1', port, method, path, headers, agent: false }, (res) => {
       const chunks: Buffer[] = []

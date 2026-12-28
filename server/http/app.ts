@@ -6,7 +6,9 @@ import packageInfo from '../../package.json' with { type: 'json' }
 import { InputError, parseNative } from '../ingest/native.ts'
 import { readOtlpJson, spansToBatch, type OtlpSpan } from '../ingest/otlp.ts'
 import { readOtlpProtobuf } from '../ingest/protobuf.ts'
-import { getRun } from '../store/read.ts'
+import { compareRuns, getConversation, getRun, listAgents, listRuns, overview, type RunFilter } from '../store/read.ts'
+import { readPrices, savePrices } from '../store/settings.ts'
+import { deleteRuns, exportRuns, importRuns } from '../store/transfer.ts'
 import { saveBatch } from '../store/write.ts'
 import { HttpError, readBody, readJson } from './body.ts'
 import { serveFile } from './static.ts'
@@ -30,6 +32,8 @@ interface Route {
   method: string
   path: RegExp
   needsKey?: boolean
+  /** Changes data. Allowed from Backstep's own pages, or with the key. */
+  changes?: boolean
   /** The result is sent as JSON. Return undefined after answering directly. */
   handle: (call: Call) => unknown
 }
@@ -60,6 +64,39 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
   res.end(text)
 }
+
+const found = <T>(value: T | null, what: string): T => {
+  if (value === null) throw new HttpError(404, `${what} not found.`)
+  return value
+}
+
+const text = (query: URLSearchParams, name: string) => query.get(name) || undefined
+
+function number(query: URLSearchParams, name: string): number | undefined {
+  const value = text(query, name)
+  if (value === undefined) return undefined
+  if (!Number.isFinite(Number(value))) throw new HttpError(400, `${name} must be a number.`)
+  return Number(value)
+}
+
+function choice<T extends string>(query: URLSearchParams, name: string, allowed: readonly T[]): T | undefined {
+  const value = text(query, name)
+  if (value !== undefined && !allowed.includes(value as T)) throw new HttpError(400, `${name} must be one of: ${allowed.join(', ')}.`)
+  return value as T | undefined
+}
+
+/** Leaves out missing values, so optional fields stay absent. */
+const present = <T extends object>(values: T) =>
+  Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined)) as { [K in keyof T]?: Exclude<T[K], undefined> }
+
+const readFilter = (q: URLSearchParams): RunFilter => present({
+  agent: text(q, 'agent'), version: text(q, 'version'), tag: text(q, 'tag'), conversation: text(q, 'conversation'), q: text(q, 'q'),
+  status: choice(q, 'status', ['running', 'ok', 'error', 'interrupted'] as const), sort: choice(q, 'sort', ['newest', 'slowest', 'costliest'] as const),
+  from_us: number(q, 'from_us'), to_us: number(q, 'to_us'), min_ms: number(q, 'min_ms'), min_cost: number(q, 'min_cost'),
+  cursor: text(q, 'cursor'), limit: number(q, 'limit'),
+})
+
+const MAX_IMPORT = 200_000_000
 
 function routes(deps: AppDeps): Route[] {
   const { db } = deps
@@ -96,10 +133,44 @@ function routes(deps: AppDeps): Route[] {
     },
     {
       method: 'GET', path: /^\/api\/runs\/([^/]+)$/,
-      handle: ({ params }) => {
-        const found = getRun(db, params[0]!)
-        if (!found) throw new HttpError(404, 'Run not found.')
-        return found
+      handle: ({ params }) => found(getRun(db, params[0]!), 'Run'),
+    },
+    { method: 'GET', path: /^\/api\/runs$/, handle: ({ query }) => listRuns(db, readFilter(query)) },
+    { method: 'DELETE', path: /^\/api\/runs$/, changes: true, handle: async ({ req }) => ({ deleted: deleteRuns(db, await readJson(req)) }) },
+    { method: 'GET', path: /^\/api\/agents$/, handle: () => listAgents(db) },
+    {
+      method: 'GET', path: /^\/api\/overview$/,
+      handle: ({ query }) => {
+        const range = { from_us: number(query, 'from_us') ?? 0, to_us: number(query, 'to_us') ?? Date.now() * 1000 }
+        return overview(db, { ...range, ...present({ agent: text(query, 'agent') }) })
+      },
+    },
+    {
+      method: 'GET', path: /^\/api\/conversations\/([^/]+)$/,
+      handle: ({ params, query }) => found(getConversation(db, params[0]!, text(query, 'agent')), 'Conversation'),
+    },
+    {
+      method: 'GET', path: /^\/api\/compare$/,
+      handle: ({ query }) => found(compareRuns(db, text(query, 'a') ?? '', text(query, 'b') ?? ''), 'Run'),
+    },
+    {
+      method: 'GET', path: /^\/api\/export$/,
+      handle: ({ res, query }) => {
+        const name = `backstep-${new Date().toISOString().slice(0, 19).replaceAll(':', '-')}.json`
+        res.setHeader('content-disposition', `attachment; filename="${name}"`)
+        return exportRuns(db, (text(query, 'ids') ?? '').split(','))
+      },
+    },
+    { method: 'POST', path: /^\/api\/import$/, changes: true, handle: async ({ req }) => importRuns(db, await readJson(req, MAX_IMPORT)) },
+    {
+      method: 'GET', path: /^\/api\/settings$/,
+      handle: ({ req }) => ({ url: `http://${req.headers.host}`, key: deps.key, version: packageInfo.version, prices: readPrices(db) }),
+    },
+    {
+      method: 'PUT', path: /^\/api\/settings$/, changes: true,
+      handle: async ({ req }) => {
+        savePrices(db, await readJson(req))
+        return { prices: readPrices(db) }
       },
     },
   ]
@@ -124,6 +195,8 @@ export function createApp(deps: AppDeps): Server {
     const route = matches.find((r) => r.method === req.method)
     if (!route) throw new HttpError(405, `This address only supports ${matches.map((r) => r.method).join(', ')}.`)
     if (route.needsKey && !hasKey(req, deps.key)) throw new HttpError(401, 'The Backstep key is missing or wrong.')
+    // Browsers always say which page sends a change, and checkCaller has already refused other pages.
+    if (route.changes && req.headers.origin === undefined && !hasKey(req, deps.key)) throw new HttpError(403, 'Changes need the Backstep key.')
 
     let params: string[]
     try {

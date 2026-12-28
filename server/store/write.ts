@@ -56,7 +56,7 @@ function stepRow(step: StepIn): Row {
     error: step.error == null ? null : cut(step.error, MAX_BYTES), model: step.model ?? null, provider: step.provider ?? null,
     tokens_in: step.tokens_in ?? null, tokens_out: step.tokens_out ?? null, cost: step.cost ?? null,
     attributes: attributes.truncated ? '{"backstep.note":"Not kept: larger than 1 MB"}' : attributes.json,
-    truncated: Number(input.truncated || output.truncated || attributes.truncated),
+    truncated: Number(step.truncated || input.truncated || output.truncated || attributes.truncated),
   }
 }
 

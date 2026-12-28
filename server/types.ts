@@ -21,6 +21,8 @@ export interface StepIn {
   tokens_out?: number | null
   cost?: number | null
   attributes?: Record<string, unknown>
+  /** Set in exported files when the text was already cut. */
+  truncated?: boolean
 }
 
 export interface RunIn {
@@ -93,4 +95,41 @@ export interface StepRow {
 export interface StepNode extends StepRow {
   children: StepNode[]
   note?: 'missing parent' | 'loop' | 'bad time'
+}
+
+/** A run in a list. The full input and output are only sent when a run is opened. */
+export type RunSummary = Omit<RunRow, 'input' | 'output'> & { preview: string }
+
+export interface CompareRow {
+  depth: number
+  left: StepRow | null
+  right: StepRow | null
+  change: 'same' | 'changed' | 'added' | 'removed'
+}
+
+export interface Overview {
+  total: number
+  ok: number
+  error: number
+  median_ms: number | null
+  p95_ms: number | null
+  tokens: number
+  cost: number | null
+  /** Runs that used tokens but have no known price. */
+  unknown_cost: number
+  buckets: { start_us: number; ok: number; error: number }[]
+  versions: { version: string | null; total: number; ok: number }[]
+}
+
+export interface AgentInfo {
+  agent: string
+  runs: number
+  last_us: number
+  versions: string[]
+}
+
+export interface Price {
+  model: string
+  input_per_million: number
+  output_per_million: number
 }

@@ -22,6 +22,7 @@ const amount: Check = (v) => (typeof v === 'number' && Number.isFinite(v) && v >
 const object: Check = (v) => (isObject(v) ? null : 'must be an object')
 const texts: Check = (v) => (Array.isArray(v) && v.every((x) => typeof x === 'string') ? null : 'must be a list of text')
 const oneOf = (...allowed: string[]): Check => (v) => (allowed.includes(v as string) ? null : `must be one of: ${allowed.join(', ')}`)
+const flag: Check = (v) => (typeof v === 'boolean' ? null : 'must be true or false')
 const any: Check = () => null
 
 const status = oneOf('running', 'ok', 'error')
@@ -33,7 +34,7 @@ const runFields: Record<string, Check> = {
 const stepFields: Record<string, Check> = {
   id, run_id: id, parent_id: id, name: text, type: oneOf('agent', 'model', 'tool', 'search', 'other'), status, start_us: time,
   end_us: time, input: any, output: any, error: text, model: text, provider: text, tokens_in: count, tokens_out: count, cost: amount,
-  attributes: object,
+  attributes: object, truncated: flag,
 }
 
 /** Returns the known fields, or the reason the item cannot be used. */
