@@ -368,3 +368,24 @@ Checked on Windows 11 with a fresh clone in a folder with a space in its name, f
 | 6 | Other websites and missing keys are refused | Pass. 401 without the right key, 403 from another website or host name |
 
 This check found one fault, now fixed: a JavaScript agent that crashed or called `process.exit()` lost the end of its run.
+
+## Final review
+
+A separate reviewer read the whole stage. It found nothing critical and 8 important problems. All 8, and 5 smaller ones in the kits, are fixed with tests.
+
+Small points left for later:
+
+- [ ] Rejected protobuf spans are dropped without telling the sender (JSON does tell it).
+- [ ] One item that is refused (400 or 413) makes the kits drop the up to 50 items sent with it.
+- [ ] Exporting about 400 or more selected runs at once fails, because the ids are in the address.
+- [ ] The run view loads the text of all steps every time it refreshes, which is slow for runs of hundreds of MB.
+- [ ] A chain of about 3,000 steps inside each other cannot be opened.
+- [ ] Cut text has no note for a run's own input and output, or for errors over 1 MB.
+- [ ] Cost can be wrong if a program sends tokens for a step before it ends, then sends more. The kits do not do this.
+- [ ] One OpenTelemetry span with very deeply nested JSON text makes the whole request fail, and very large whole numbers inside JSON text lose digits.
+- [ ] `limit=1.5` in the address of the run list gives a server error.
+- [ ] A damaged `config.json` gives an unclear error.
+- [ ] Compare does nothing if a selected run has moved off the refreshed first page.
+- [ ] Version success in Overview counts running and interrupted runs, but the main rate does not.
+- [ ] Settings stays empty if it was opened while Backstep was stopped, until the page is refreshed.
+- [ ] Compare works out differences for closed rows too, which is slow with hundreds of changed steps.
