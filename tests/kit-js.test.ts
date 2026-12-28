@@ -197,3 +197,71 @@ test('a script that crashes or calls process.exit still delivers its run', async
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('linked objects are recorded quickly', async () => {
+  const people: Record<string, unknown>[] = Array.from({ length: 10 }, (_, id) => ({ id }))
+  for (const person of people) person.friends = people.filter((p) => p !== person)
+  const started = performance.now()
+  await trace({ name: 'linked' }, async (_: unknown) => 1)(people)
+  assert.ok(performance.now() - started < 1000)
+  await flush()
+  assert.equal(runsNamed('linked')[0]!.run.status, 'ok')
+})
+
+test('unusual details do not break the agent or lose the run', async () => {
+  const work = trace({ name: 'details', version: 1.2 as never, conversationId: 7 as never }, () => step('chat', { type: 'model', model: 3 as never }, async (s) => {
+    s.tokensIn = 5n as never
+    s.tokensOut = NaN
+    s.cost = Infinity
+    s.set('big', 5n)
+    return 'fine'
+  }))
+  assert.equal(await work(), 'fine')
+  await flush()
+  const { run, tree } = runsNamed('details')[0]!
+  assert.deepEqual([run.version, run.conversation_id, run.status, run.tokens_in, run.tokens_out], ['1.2', '7', 'ok', 5, null])
+  assert.equal(tree[0]!.children[0]!.name, 'chat')
+})
+
+test('a URL object as the address works', async () => {
+  configure({ url: new URL(app.url) as never })
+  await trace({ name: 'url-object' }, async () => 1)()
+  await flush()
+  configure({ url: app.url })
+  assert.equal(runsNamed('url-object')[0]?.run.status, 'ok')
+})
+
+test('steps of a working run are already nested', async () => {
+  let finish = () => {}
+  const waiting = trace({ name: 'nested-live' }, () => step('outer', {}, async () => {
+    await step('inner', {}, async () => 1)
+    await new Promise<void>((done) => (finish = done))
+  }))()
+  await sleep(50)
+  await flush()
+  const [root] = runsNamed('nested-live')[0]!.tree
+  assert.deepEqual([root?.name, root?.children[0]?.name, root?.children[0]?.children[0]?.name], ['nested-live', 'outer', 'inner'])
+  finish()
+  await waiting
+  await flush()
+  assert.deepEqual([runsNamed('nested-live')[0]!.run.status, runsNamed('nested-live')[0]!.run.step_count], ['ok', 3])
+})
+
+test('many large steps are delivered after process.exit', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'backstep exit '))
+  const file = join(dir, 'agent.ts')
+  writeFileSync(file, `
+    import { trace, step } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, '../kits/js/backstep.ts')).href)}
+    await trace({ name: 'exit-large' }, async () => {
+      for (let i = 0; i < 30; i++) await step('big', {}, async () => 'x'.repeat(900_000))
+    })()
+    process.exit(0)
+  `)
+  try {
+    const child = spawn(process.execPath, [file], { env: { ...process.env, BACKSTEP_URL: app.url, BACKSTEP_KEY: KEY }, stdio: 'ignore' })
+    await new Promise((done) => child.once('exit', done))
+    assert.deepEqual([runsNamed('exit-large')[0]?.run.status, runsNamed('exit-large')[0]?.run.step_count], ['ok', 31])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

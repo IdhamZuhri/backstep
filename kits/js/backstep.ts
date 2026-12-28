@@ -15,6 +15,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { basename } from 'node:path'
 
 export type StepType = 'agent' | 'model' | 'tool' | 'search' | 'other'
 
@@ -51,7 +52,13 @@ export interface StepHandle {
 }
 
 const settings: Settings = {}
-const active = new AsyncLocalStorage<{ runId: string; stepId: string }>()
+/** A step that is working. `shown` means Backstep has heard of it. */
+interface Working {
+  base: { id: string; run_id: string }
+  parent?: Working
+  shown: boolean
+}
+const active = new AsyncLocalStorage<Working>()
 
 export function configure(options: Settings): void {
   Object.assign(settings, options)
@@ -59,15 +66,15 @@ export function configure(options: Settings): void {
 }
 
 export function trace<A extends unknown[], R>(options: TraceOptions, fn: (...args: A) => Promise<R>): (...args: A) => Promise<R> {
-  const name = options.name ?? (fn.name || 'run')
+  const name = text(options.name) ?? (fn.name || 'run')
   return function (this: unknown, ...args: A): Promise<R> {
     const input = args.length > 1 ? args : args[0]
     const work = () => fn.apply(this, args)
     if (active.getStore()) return record(name, { type: 'agent', input }, work)
 
     const run = {
-      id: randomUUID(), name, agent: options.agent ?? settings.agent ?? 'my-agent', version: options.version ?? settings.version,
-      conversation_id: options.conversationId, tags: options.tags, status: 'running', start_us: now(), input: snapshot(input),
+      id: randomUUID(), name, agent: text(options.agent ?? settings.agent) ?? 'my-agent', version: text(options.version ?? settings.version),
+      conversation_id: text(options.conversationId), tags: Array.isArray(options.tags) ? options.tags.map(text) : undefined, status: 'running', start_us: now(), input: snapshot(input),
     }
     add('runs', run)
     void send()
@@ -86,21 +93,27 @@ async function record<R>(
 ): Promise<R> {
   const extra: Record<string, unknown> = {}
   const handle: StepHandle = { output: undefined, set: (key, value) => void (extra[key] = value) }
-  const parent = active.getStore()
-  const runId = newRunId ?? parent?.runId
+  const parent = newRunId ? undefined : active.getStore()
+  const runId = newRunId ?? parent?.base.run_id
   if (!runId) return fn(handle)
 
-  const id = randomUUID()
   const base = {
-    id, run_id: runId, parent_id: newRunId ? null : parent?.stepId, name, type: options.type ?? 'other', start_us: now(),
-    input: snapshot(options.input), model: options.model, provider: options.provider,
+    id: randomUUID(), run_id: runId, parent_id: parent?.base.id ?? null, name: text(name) ?? 'step', type: options.type ?? 'other', start_us: now(),
+    input: snapshot(options.input), model: text(options.model), provider: text(options.provider),
   }
+  const working: Working = { base, shown: false, ...(parent ? { parent } : {}) }
   const finish = (end: End) => {
-    add('steps', { ...base, ...end, tokens_in: handle.tokensIn, tokens_out: handle.tokensOut, cost: handle.cost, attributes: snapshot(extra) })
+    // Steps are sent when they end, so tell Backstep about the ones above that are still working.
+    for (let above = parent; above && !above.shown; above = above.parent) {
+      above.shown = true
+      add('steps', { ...above.base, input: undefined, status: 'running' })
+    }
+    working.shown = true
+    add('steps', { ...base, ...end, tokens_in: count(handle.tokensIn), tokens_out: count(handle.tokensOut), cost: number(handle.cost), attributes: snapshot(extra) })
     onEnd?.(end)
   }
   try {
-    const result = await active.run({ runId, stepId: id }, () => fn(handle))
+    const result = await active.run(working, () => fn(handle))
     finish({ status: 'ok', end_us: now(), output: snapshot(handle.output === undefined ? result : handle.output) })
     return result
   } catch (error) {
@@ -116,6 +129,25 @@ function now(): number {
   return lastTime
 }
 
+function text(value: unknown): string | undefined {
+  try {
+    return value === undefined || value === null ? undefined : String(value)
+  } catch {
+    return undefined
+  }
+}
+
+/** The value as a number the server accepts, or nothing. */
+function number(value: unknown): number | undefined {
+  const result = typeof value === 'bigint' ? Number(value) : value
+  return typeof result === 'number' && Number.isFinite(result) && result >= 0 ? result : undefined
+}
+
+const count = (value: unknown) => {
+  const result = number(value)
+  return result === undefined ? undefined : Math.round(result)
+}
+
 function describe(error: unknown): string {
   try {
     return error instanceof Error ? `${error.name}: ${error.message}` : String(error)
@@ -129,7 +161,7 @@ const MAX_TEXT = 1_000_100 // slightly above the server's limit, so the server m
 /** Copies a value into something that can always be written as JSON. Never throws. */
 function snapshot(value: unknown): unknown {
   try {
-    const copy = plain(value, [])
+    const copy = plain(value, [], { room: MAX_TEXT })
     if (typeof copy !== 'object' || copy === null) return copy
     const text = JSON.stringify(copy)
     return text.length > MAX_TEXT ? text.slice(0, MAX_TEXT) : copy
@@ -138,7 +170,12 @@ function snapshot(value: unknown): unknown {
   }
 }
 
-function plain(value: unknown, parents: object[]): unknown {
+const FULL = '[not recorded: too much data]'
+
+/** `left.room` is the number of characters left. Without it, objects that link to each other would grow without end. */
+function plain(value: unknown, parents: object[], left: { room: number }): unknown {
+  if (left.room <= 0) return FULL
+  left.room -= typeof value === 'string' ? value.length + 4 : 4
   if (typeof value === 'string') return value.length > MAX_TEXT ? value.slice(0, MAX_TEXT) : value
   if (typeof value === 'bigint' || typeof value === 'symbol') return String(value)
   if (typeof value === 'function') return `[function ${value.name || 'unnamed'}]`
@@ -149,18 +186,29 @@ function plain(value: unknown, parents: object[]): unknown {
   if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) return `[${value.byteLength} bytes]`
 
   const inside = [...parents, value]
-  if (Array.isArray(value)) return value.map((item) => plain(item, inside))
-  if (value instanceof Set) return [...value].map((item) => plain(item, inside))
-  const entries = value instanceof Map ? [...value].map(([k, v]) => [String(k), v] as const) : null
-  if (!entries && 'toJSON' in value && typeof value.toJSON === 'function') return plain(value.toJSON(), inside)
-  const read = entries ?? Object.keys(value).map((key) => {
-    try {
-      return [key, (value as Record<string, unknown>)[key]] as const
-    } catch {
-      return [key, '[could not be read]'] as const
+  if (Array.isArray(value) || value instanceof Set) {
+    const items: unknown[] = []
+    for (const item of value) {
+      items.push(plain(item, inside, left))
+      if (left.room <= 0) break
     }
-  })
-  return Object.fromEntries(read.map(([key, item]) => [key, plain(item, inside)]))
+    return items
+  }
+  const entries = value instanceof Map ? [...value].map(([k, v]) => [String(k), v] as const) : null
+  if (!entries && 'toJSON' in value && typeof value.toJSON === 'function') return plain(value.toJSON(), inside, left)
+  const result: [string, unknown][] = []
+  for (const [key, known] of entries ?? Object.keys(value).map((name) => [name, undefined] as const)) {
+    let item: unknown = known
+    try {
+      if (!entries) item = (value as Record<string, unknown>)[key]
+    } catch {
+      item = '[could not be read]'
+    }
+    left.room -= key.length + 4
+    result.push([key, plain(item, inside, left)])
+    if (left.room <= 0) break
+  }
+  return Object.fromEntries(result)
 }
 
 // --- Sending ---
@@ -191,7 +239,12 @@ function warn(message: string): void {
 }
 
 function add(list: Item['list'], item: object): void {
-  const json = JSON.stringify(item)
+  let json: string
+  try {
+    json = JSON.stringify(item)
+  } catch (error) {
+    return warn(`a step was not recorded (${describe(error)}).`)
+  }
   const bytes = Buffer.byteLength(json)
   queue.push({ list, json, bytes })
   queuedBytes += bytes
@@ -213,6 +266,17 @@ function schedule(delay: number): void {
   timer.unref() // never keeps the agent running
 }
 
+function takeBatch(items: Item[]): { batch: Item[]; bytes: number } {
+  const batch: Item[] = []
+  let bytes = 0
+  while (items.length && batch.length < BATCH_ITEMS && (!batch.length || bytes + items[0]!.bytes <= MAX_BATCH_BYTES)) {
+    const item = items.shift()!
+    bytes += item.bytes
+    batch.push(item)
+  }
+  return { batch, bytes }
+}
+
 /** Sends everything waiting, one request at a time. Returns false if Backstep could not be reached. */
 function send(evenIfWaiting = false): Promise<boolean> {
   if (sending) return sending
@@ -226,13 +290,7 @@ function send(evenIfWaiting = false): Promise<boolean> {
 
 async function sendAll(): Promise<boolean> {
   while (queue.length) {
-    const batch: Item[] = []
-    let bytes = 0
-    while (queue.length && batch.length < BATCH_ITEMS && (!batch.length || bytes + queue[0]!.bytes <= MAX_BATCH_BYTES)) {
-      const item = queue.shift()!
-      bytes += item.bytes
-      batch.push(item)
-    }
+    const { batch, bytes } = takeBatch(queue)
     queuedBytes -= bytes
     inFlight = batch
     const sent = await post(batch)
@@ -250,7 +308,7 @@ async function sendAll(): Promise<boolean> {
 }
 
 const target = () => ({
-  url: `${(settings.url ?? process.env.BACKSTEP_URL ?? 'http://127.0.0.1:4747').replace(/\/+$/, '')}/api/ingest`,
+  url: `${String(settings.url ?? process.env.BACKSTEP_URL ?? 'http://127.0.0.1:4747').replace(/\/+$/, '')}/api/ingest`,
   key: settings.key ?? process.env.BACKSTEP_KEY,
 })
 
@@ -313,15 +371,17 @@ const LAST_SEND = `
 // After a crash or process.exit() this process can no longer wait for a request, so a short second one sends what is left.
 // Steps that were already on their way are sent again; Backstep keeps one copy.
 process.on('exit', () => {
-  const left = [...inFlight, ...queue]
-  const { url, key } = target()
-  if (!left.length || !key || Date.now() < retryAt) return
   try {
+    const left = [...inFlight, ...queue]
+    const { url, key } = target()
+    if (!left.length || !key || Date.now() < retryAt) return
+    // In an agent packed as its own program, this would start the agent again.
+    if (!/^node/i.test(basename(process.execPath)) || process.env.BACKSTEP_LAST_SEND) return
     const bodies: string[] = []
-    for (let i = 0; i < left.length; i += BATCH_ITEMS) bodies.push(toBody(left.slice(i, i + BATCH_ITEMS)))
+    while (left.length) bodies.push(toBody(takeBatch(left).batch))
     spawnSync(process.execPath, ['--input-type=module', '-e', LAST_SEND], {
       input: [JSON.stringify({ url, key }), ...bodies].join('\n'), timeout: 2500, windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'],
-      env: { ...process.env, NODE_OPTIONS: '', ELECTRON_RUN_AS_NODE: '1' },
+      env: { ...process.env, NODE_OPTIONS: '', BACKSTEP_LAST_SEND: '1' },
     })
   } catch {
     // Never change how the agent ends.
