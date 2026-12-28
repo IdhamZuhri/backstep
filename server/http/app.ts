@@ -5,9 +5,10 @@ import type { DatabaseSync } from 'node:sqlite'
 import packageInfo from '../../package.json' with { type: 'json' }
 import { InputError, parseNative } from '../ingest/native.ts'
 import { readOtlpJson, spansToBatch, type OtlpSpan } from '../ingest/otlp.ts'
+import { readOtlpProtobuf } from '../ingest/protobuf.ts'
 import { getRun } from '../store/read.ts'
 import { saveBatch } from '../store/write.ts'
-import { HttpError, readJson } from './body.ts'
+import { HttpError, readBody, readJson } from './body.ts'
 import { serveFile } from './static.ts'
 
 export interface AppDeps {
@@ -82,9 +83,14 @@ function routes(deps: AppDeps): Route[] {
     },
     {
       method: 'POST', path: /^\/v1\/traces$/, needsKey: true,
-      handle: async ({ req }) => {
+      handle: async ({ req, res }) => {
         const type = (req.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase()
-        if (type !== 'application/json') throw new HttpError(415, 'Send application/json.')
+        if (type === 'application/x-protobuf') {
+          saveSpans(readOtlpProtobuf(await readBody(req)))
+          res.writeHead(200, { 'content-type': type }).end() // an empty message means success
+          return undefined
+        }
+        if (type !== 'application/json') throw new HttpError(415, 'Send application/json or application/x-protobuf.')
         return saveSpans(readOtlpJson(await readJson(req)))
       },
     },

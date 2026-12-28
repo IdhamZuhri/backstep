@@ -54,6 +54,7 @@ test('a brand new database needs no backup', () => {
 })
 
 test('key is created once', () => {
+  delete process.env.BACKSTEP_PORT
   const dir = join(root, 'config')
   const first = loadConfig(dir)
   assert.match(first.key, /^[A-Za-z0-9_-]{43}$/)
