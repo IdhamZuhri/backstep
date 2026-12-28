@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import packageInfo from '../../package.json' with { type: 'json' }
 import { InputError, parseNative } from '../ingest/native.ts'
+import { readOtlpJson, spansToBatch, type OtlpSpan } from '../ingest/otlp.ts'
 import { getRun } from '../store/read.ts'
 import { saveBatch } from '../store/write.ts'
 import { HttpError, readJson } from './body.ts'
@@ -61,6 +62,14 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
 
 function routes(deps: AppDeps): Route[] {
   const { db } = deps
+
+  function saveSpans(spans: OtlpSpan[]) {
+    const { batch, rejected } = parseNative(spansToBatch(spans))
+    saveBatch(db, batch)
+    const steps = rejected.filter((r) => r.kind === 'step')
+    return steps.length ? { partialSuccess: { rejectedSpans: String(steps.length), errorMessage: steps[0]!.reason } } : {}
+  }
+
   return [
     { method: 'GET', path: /^\/api\/health$/, handle: () => ({ ok: true, version: packageInfo.version }) },
     {
@@ -69,6 +78,14 @@ function routes(deps: AppDeps): Route[] {
         const { batch, rejected } = parseNative(await readJson(req))
         saveBatch(db, batch)
         return { accepted: batch.runs.length + batch.steps.length, rejected }
+      },
+    },
+    {
+      method: 'POST', path: /^\/v1\/traces$/, needsKey: true,
+      handle: async ({ req }) => {
+        const type = (req.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase()
+        if (type !== 'application/json') throw new HttpError(415, 'Send application/json.')
+        return saveSpans(readOtlpJson(await readJson(req)))
       },
     },
     {
