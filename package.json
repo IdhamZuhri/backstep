@@ -12,10 +12,19 @@
     "start": "node --disable-warning=ExperimentalWarning server/main.ts",
     "test": "node --disable-warning=ExperimentalWarning --test \"tests/*.test.ts\"",
     "test:py": "python -m unittest discover -s tests",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit && tsc --noEmit -p web",
+    "build": "vite build web"
   },
   "devDependencies": {
     "@types/node": "^24.19.5",
-    "typescript": "^7.1.2"
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }
