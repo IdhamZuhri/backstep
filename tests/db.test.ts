@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { after, test } from 'node:test'
+import { loadConfig } from '../server/config.ts'
+import { openDb } from '../server/store/db.ts'
+
+const root = mkdtempSync(join(tmpdir(), 'backstep db '))
+after(() => rmSync(root, { recursive: true, force: true }))
+
+const pragma = (db: DatabaseSync, name: string) =>
+  Object.values(db.prepare(`pragma ${name}`).get() as Record<string, unknown>)[0]
+
+test('creates schema version 1', () => {
+  const db = openDb(join(root, 'new.db'))
+  assert.equal(pragma(db, 'user_version'), 1)
+  assert.equal(pragma(db, 'journal_mode'), 'wal')
+  db.close()
+})
+
+test('opening twice keeps data', () => {
+  const path = join(root, 'keep.db')
+  let db = openDb(path)
+  db.exec(`insert into runs(id, agent, name, status, start_us, updated_us) values('r1', 'a', 'n', 'ok', 1, 1)`)
+  db.close()
+  db = openDb(path)
+  assert.equal((db.prepare('select id from runs').get() as { id: string }).id, 'r1')
+  db.close()
+})
+
+test('refuses a newer database', () => {
+  const path = join(root, 'newer.db')
+  const db = new DatabaseSync(path)
+  db.exec('pragma user_version = 999')
+  db.close()
+  assert.throws(() => openDb(path), /newer version of Backstep/)
+})
+
+test('backs up before upgrade', () => {
+  const path = join(root, 'old.db')
+  const db = new DatabaseSync(path)
+  db.exec('create table old_data(x)')
+  db.close()
+  openDb(path).close()
+  assert.ok(existsSync(`${path}.backup-0`))
+})
+
+test('a brand new database needs no backup', () => {
+  const path = join(root, 'fresh.db')
+  openDb(path).close()
+  assert.equal(existsSync(`${path}.backup-0`), false)
+})
+
+test('key is created once', () => {
+  const dir = join(root, 'config')
+  const first = loadConfig(dir)
+  assert.match(first.key, /^[A-Za-z0-9_-]{43}$/)
+  assert.equal(loadConfig(dir).key, first.key)
+  assert.equal(first.port, 4747)
+})
