@@ -3,6 +3,7 @@ import type { RunRow, StepNode } from '../../../server/types.ts'
 import { useData, withQuery } from '../api.ts'
 import { between, cost, count, duration, fullTime } from '../format.ts'
 import { Link, setQuery, useAddress } from '../router.tsx'
+import { Graph } from '../run/Graph.tsx'
 import { flattenTree, readable } from '../run/layout.ts'
 import { StepDetail } from '../run/StepDetail.tsx'
 import { StepTree } from '../run/StepTree.tsx'
@@ -10,7 +11,7 @@ import { Timeline } from '../run/Timeline.tsx'
 import { Icon } from '../ui/Icon.tsx'
 import { CopyButton, Notice, Status, Tabs, usePageTitle } from '../ui/parts.tsx'
 
-const views = [['tree', 'Tree'], ['timeline', 'Timeline']] as const
+const views = [['tree', 'Tree'], ['timeline', 'Timeline'], ['graph', 'Graph']] as const
 const none: StepNode[] = []
 
 const Fact = ({ name, children }: { name: string; children: ReactNode }) => <div><dt>{name}</dt><dd>{children}</dd></div>
@@ -97,7 +98,8 @@ export function Run({ id, missing }: { id: string; missing: ReactNode }) {
       <div className={`run-layout view-${view}`}>
         <section className="card steps-panel" aria-label="Steps">
           <Tabs label="View" tabs={views} value={view} onChange={(name) => setQuery({ view: name === 'tree' ? undefined : name })} />
-          {steps.length === 0 ? <p className="muted">No steps have arrived yet.</p> : view === 'timeline' ? <Timeline {...shared} /> : <StepTree {...shared} />}
+          {steps.length === 0 ? <p className="muted">No steps have arrived yet.</p> : view === 'timeline' ? <Timeline {...shared} />
+            : view === 'graph' ? <Graph tree={tree} selected={step?.id} onSelect={select} /> : <StepTree {...shared} />}
         </section>
         {step && <StepDetail step={step} />}
         <aside className="card info">

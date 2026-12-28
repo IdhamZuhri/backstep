@@ -1,6 +1,8 @@
 import { useEffect } from 'react'
 import type { AgentInfo } from '../../server/types.ts'
 import { useData, useOffline, withQuery } from './api.ts'
+import { Compare } from './pages/Compare.tsx'
+import { Conversation } from './pages/Conversation.tsx'
 import { Overview } from './pages/Overview.tsx'
 import { Run } from './pages/Run.tsx'
 import { Runs } from './pages/Runs.tsx'
@@ -26,6 +28,8 @@ function Page({ path, agents }: { path: string; agents: AgentInfo[] | undefined 
   if (path === '/runs') return <Runs agents={agents} />
   const [, section, id, ...rest] = path.split('/').map(decode)
   if (section === 'runs' && id && !rest.length) return <Run key={id} id={id} missing={<NotFound />} />
+  if (section === 'conversations' && id && !rest.length) return <Conversation key={id} id={id} missing={<NotFound />} />
+  if (path === '/compare') return <Compare missing={<NotFound />} />
   return <NotFound />
 }
 
@@ -57,7 +61,7 @@ export function App() {
         <ul>
           {menu.map(([to, name, icon]) => (
             <li key={to}>
-              <Link to={withQuery(to, listPage ? keep : {})} aria-current={(to === '/' ? path === '/' : path.startsWith(to)) ? 'page' : undefined}><Icon name={icon} size={18} />{name}</Link>
+              <Link to={withQuery(to, listPage ? keep : {})} aria-current={(to === '/' ? path === '/' : path.startsWith(to) || (to === '/runs' && /^\/(compare|conversations)/.test(path))) ? 'page' : undefined}><Icon name={icon} size={18} />{name}</Link>
             </li>
           ))}
         </ul>
