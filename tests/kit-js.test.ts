@@ -165,3 +165,35 @@ test('a script that ends right after its run still delivers it', async () => {
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('a script that crashes or calls process.exit still delivers its run', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'backstep crash '))
+  const file = join(dir, 'agent.ts')
+  writeFileSync(file, `
+    import { trace, step } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, '../kits/js/backstep.ts')).href)}
+    const [name, wait] = process.argv.slice(2)
+    const answer = trace({ name }, async () => {
+      await step('look', { type: 'tool' }, () => new Promise((done) => setTimeout(() => done(1), Number(wait))))
+      throw new Error('broke')
+    })
+    if (name.startsWith('exit')) await answer().catch(() => process.exit(3))
+    else await answer()
+  `)
+  const start = (url: string, ...args: string[]) => new Promise<number | null>((done) => {
+    spawn(process.execPath, [file, ...args], { env: { ...process.env, BACKSTEP_URL: url, BACKSTEP_KEY: KEY }, stdio: 'ignore' }).on('exit', done)
+  })
+  try {
+    const codes = await Promise.all([start(app.url, 'crash-now', '0'), start(app.url, 'crash-later', '300'), start(app.url, 'exit-now', '0'), start(app.url, 'exit-later', '300')])
+    assert.deepEqual(codes, [1, 1, 3, 3])
+    for (const name of ['crash-now', 'crash-later', 'exit-now', 'exit-later']) {
+      const found = runsNamed(name)
+      assert.deepEqual([found.length, found[0]?.run.status, found[0]?.run.error, found[0]?.run.step_count], [1, 'error', 'Error: broke', 2], name)
+    }
+    // With Backstep closed, the script still ends soon and with its own code.
+    const started = performance.now()
+    assert.equal(await start('http://127.0.0.1:9', 'crash-now', '0'), 1)
+    assert.ok(performance.now() - started < 5000)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

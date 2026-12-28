@@ -10,9 +10,10 @@
  *
  * Set BACKSTEP_KEY (and BACKSTEP_URL if you changed the port) before starting your agent.
  * If Backstep is closed, your agent works as normal.
- * Before calling process.exit(), use `await flush()` so the last steps are sent.
+ * If your agent crashes or calls process.exit(), the last steps are still sent.
  */
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 
 export type StepType = 'agent' | 'model' | 'tool' | 'search' | 'other'
@@ -177,6 +178,7 @@ const BATCH_ITEMS = 50
 
 const queue: Item[] = []
 let queuedBytes = 0
+let inFlight: Item[] = []
 let timer: NodeJS.Timeout | undefined
 let sending: Promise<boolean> | undefined
 let retryAt = 0
@@ -232,7 +234,10 @@ async function sendAll(): Promise<boolean> {
       batch.push(item)
     }
     queuedBytes -= bytes
-    if (!(await post(batch))) {
+    inFlight = batch
+    const sent = await post(batch)
+    inFlight = []
+    if (!sent) {
       queue.unshift(...batch)
       queuedBytes += bytes
       trim()
@@ -244,19 +249,27 @@ async function sendAll(): Promise<boolean> {
   return true
 }
 
+const target = () => ({
+  url: `${(settings.url ?? process.env.BACKSTEP_URL ?? 'http://127.0.0.1:4747').replace(/\/+$/, '')}/api/ingest`,
+  key: settings.key ?? process.env.BACKSTEP_KEY,
+})
+
+function toBody(batch: Item[]): string {
+  const list = (name: Item['list']) => batch.filter((item) => item.list === name).map((item) => item.json).join(',')
+  return `{"runs":[${list('runs')}],"steps":[${list('steps')}]}`
+}
+
 /** Returns false only when trying again later could work. */
 async function post(batch: Item[]): Promise<boolean> {
-  const url = settings.url ?? process.env.BACKSTEP_URL ?? 'http://127.0.0.1:4747'
-  const key = settings.key ?? process.env.BACKSTEP_KEY
+  const { url, key } = target()
   if (!key) {
     warn('BACKSTEP_KEY is not set, so nothing is recorded.')
     return true
   }
-  const list = (name: Item['list']) => batch.filter((item) => item.list === name).map((item) => item.json).join(',')
   try {
-    const reply = await fetch(`${url.replace(/\/+$/, '')}/api/ingest`, {
+    const reply = await fetch(url, {
       method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-      body: `{"runs":[${list('runs')}],"steps":[${list('steps')}]}`, signal: AbortSignal.timeout(2000),
+      body: toBody(batch), signal: AbortSignal.timeout(2000),
     })
     const { error, rejected } = (await reply.json().catch(() => ({}))) as { error?: string; rejected?: { reason: string }[] }
     if (reply.status >= 500) return false
@@ -286,4 +299,31 @@ process.on('beforeExit', () => {
   if (triedAtExit || !queue.length) return
   triedAtExit = true
   void flush()
+})
+
+/** Reads the address, the key and the requests from its input, one per line. */
+const LAST_SEND = `
+  let text = ''
+  for await (const part of process.stdin.setEncoding('utf8')) text += part
+  const [first, ...bodies] = text.split('\\n')
+  const { url, key } = JSON.parse(first)
+  for (const body of bodies) await fetch(url, { method: 'POST', headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' }, body })
+`
+
+// After a crash or process.exit() this process can no longer wait for a request, so a short second one sends what is left.
+// Steps that were already on their way are sent again; Backstep keeps one copy.
+process.on('exit', () => {
+  const left = [...inFlight, ...queue]
+  const { url, key } = target()
+  if (!left.length || !key || Date.now() < retryAt) return
+  try {
+    const bodies: string[] = []
+    for (let i = 0; i < left.length; i += BATCH_ITEMS) bodies.push(toBody(left.slice(i, i + BATCH_ITEMS)))
+    spawnSync(process.execPath, ['--input-type=module', '-e', LAST_SEND], {
+      input: [JSON.stringify({ url, key }), ...bodies].join('\n'), timeout: 2500, windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'],
+      env: { ...process.env, NODE_OPTIONS: '', ELECTRON_RUN_AS_NODE: '1' },
+    })
+  } catch {
+    // Never change how the agent ends.
+  }
 })
