@@ -353,3 +353,18 @@ readable(value: unknown): { kind: 'chat' | 'text' | 'fields' | 'list' | 'raw'; .
 - [ ] **Step 3:** From a fresh clone in a folder with a space in its name, follow only the README. Go through the six "Finished when" points in section 10 of the design, and write down the result of each.
 - [ ] **Step 4:** Update the README: what works, how to install, start and connect, and one screenshot of Backstep using sample data. Set stage 1 to Done.
 - [ ] **Step 5:** Commit `docs: complete stage 1`.
+
+## Results (2026-12-28)
+
+Checked on Windows 11 with a fresh clone in a folder with a space in its name, following only the README. The numbers match "Finished when" in section 10 of the design.
+
+| # | Point | Result |
+|---|---|---|
+| 1 | One command starts the app | Pass. `npm start`; the server uses no outside packages and the page loads nothing from the internet |
+| 2 | The sample run appears within 2 seconds, from both kits | Pass. Already visible when the script ends, with the same four steps from Python and JavaScript; the error run shows its error |
+| 3 | OpenTelemetry JSON and protobuf give the same tree | Pass |
+| 4 | 100,000 steps: list and run open in under 1 second | Pass. Every query took 11 ms or less |
+| 5 | The agent works when Backstep is closed | Pass. Same answer, exit code 0; the Python script ends about 2 seconds later |
+| 6 | Other websites and missing keys are refused | Pass. 401 without the right key, 403 from another website or host name |
+
+This check found one fault, now fixed: a JavaScript agent that crashed or called `process.exit()` lost the end of its run.
