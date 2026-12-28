@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import type { AgentInfo } from '../../server/types.ts'
 import { useData, useOffline, withQuery } from './api.ts'
 import { Overview } from './pages/Overview.tsx'
+import { Run } from './pages/Run.tsx'
 import { Runs } from './pages/Runs.tsx'
 import { Link, setQuery, useAddress } from './router.tsx'
 import { Icon } from './ui/Icon.tsx'
@@ -10,6 +11,22 @@ import { Notice, Select, usePageTitle } from './ui/parts.tsx'
 function NotFound() {
   usePageTitle('Page not found')
   return <div className="card empty"><h1>Page not found</h1><p>The address may be wrong, or the run was deleted.</p><Link className="button" to="/runs">See all runs</Link></div>
+}
+
+function decode(part: string): string {
+  try {
+    return decodeURIComponent(part)
+  } catch {
+    return part
+  }
+}
+
+function Page({ path, agents }: { path: string; agents: AgentInfo[] | undefined }) {
+  if (path === '/') return <Overview agents={agents} />
+  if (path === '/runs') return <Runs agents={agents} />
+  const [, section, id, ...rest] = path.split('/').map(decode)
+  if (section === 'runs' && id && !rest.length) return <Run key={id} id={id} missing={<NotFound />} />
+  return <NotFound />
 }
 
 const menu = [['/', 'Overview', 'overview'], ['/runs', 'Runs', 'runs']] as const
@@ -47,7 +64,7 @@ export function App() {
       </nav>
       <main id="main" tabIndex={-1}>
         {offline && <Notice kind="error">Backstep is not running. Start it with <code>npm start</code>. This page will continue by itself.</Notice>}
-        {path === '/' ? <Overview agents={agents} /> : path === '/runs' ? <Runs agents={agents} /> : <NotFound />}
+        <Page path={path} agents={agents} />
       </main>
     </div>
   )
