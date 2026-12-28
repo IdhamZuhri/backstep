@@ -27,4 +27,6 @@ Built with Node.js, TypeScript, SQLite and React.
 ## Documents
 
 - [Design](docs/superpowers/specs/2026-12-27-backstep-design.md)
+- [Stage 1 plan](docs/superpowers/plans/2026-12-28-stage-1-tracing.md)
 - [Research on existing tools](docs/research/agent-tracing-eval/report.md)
+- [How existing tools work inside](docs/research/how-existing-tools-work.md)
