@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 const migrations = [
   `
   create table runs(
-    id text primary key, agent text not null, version text, conversation_id text, name text not null,
+    num integer primary key, id text not null unique, agent text not null, version text, conversation_id text, name text not null,
     status text not null, start_us integer not null, end_us integer, input text, output text, error text,
     source text not null default 'live', prompt_version text, tags text not null default '[]',
     tokens_in integer, tokens_out integer, cost real,
@@ -22,6 +22,7 @@ const migrations = [
     primary key(run_id, id)
   );
   create table prices(model text primary key, input_per_million real not null, output_per_million real not null);
+  -- search.rowid is runs.num
   create virtual table search using fts5(run_id unindexed, body);
   `,
 ]
