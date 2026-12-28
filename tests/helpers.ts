@@ -8,7 +8,7 @@ export const KEY = 'test-key-'.padEnd(43, 'x')
 export async function startApp(over: Partial<AppDeps> = {}) {
   const db = over.db ?? openDb(':memory:')
   const app = createApp({ db, key: KEY, port: 0, ...over })
-  await new Promise<void>((done) => app.listen(0, '127.0.0.1', done))
+  await new Promise<void>((done) => app.listen(over.port ?? 0, '127.0.0.1', done))
   const { port } = app.address() as AddressInfo
   return {
     db, port, url: `http://127.0.0.1:${port}`,
