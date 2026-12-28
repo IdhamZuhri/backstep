@@ -25,6 +25,7 @@ const migrations = [
   -- search.rowid is runs.num
   create virtual table search using fts5(run_id unindexed, body);
   `,
+  'create table settings(name text primary key, value text not null)',
 ]
 
 export function transaction<T>(db: DatabaseSync, work: () => T): T {

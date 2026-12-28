@@ -6,6 +6,7 @@ import { Conversation } from './pages/Conversation.tsx'
 import { Overview } from './pages/Overview.tsx'
 import { Run } from './pages/Run.tsx'
 import { Runs } from './pages/Runs.tsx'
+import { Settings } from './pages/Settings.tsx'
 import { Link, setQuery, useAddress } from './router.tsx'
 import { Icon } from './ui/Icon.tsx'
 import { Notice, Select, usePageTitle } from './ui/parts.tsx'
@@ -29,11 +30,12 @@ function Page({ path, agents }: { path: string; agents: AgentInfo[] | undefined 
   const [, section, id, ...rest] = path.split('/').map(decode)
   if (section === 'runs' && id && !rest.length) return <Run key={id} id={id} missing={<NotFound />} />
   if (section === 'conversations' && id && !rest.length) return <Conversation key={id} id={id} missing={<NotFound />} />
+  if (path === '/settings') return <Settings />
   if (path === '/compare') return <Compare missing={<NotFound />} />
   return <NotFound />
 }
 
-const menu = [['/', 'Overview', 'overview'], ['/runs', 'Runs', 'runs']] as const
+const menu = [['/', 'Overview', 'overview'], ['/runs', 'Runs', 'runs'], ['/settings', 'Settings', 'settings']] as const
 
 export function App() {
   const { path, query } = useAddress()
@@ -61,7 +63,7 @@ export function App() {
         <ul>
           {menu.map(([to, name, icon]) => (
             <li key={to}>
-              <Link to={withQuery(to, listPage ? keep : {})} aria-current={(to === '/' ? path === '/' : path.startsWith(to) || (to === '/runs' && /^\/(compare|conversations)/.test(path))) ? 'page' : undefined}><Icon name={icon} size={18} />{name}</Link>
+              <Link to={withQuery(to, listPage && to !== '/settings' ? keep : {})} aria-current={(to === '/' ? path === '/' : path.startsWith(to) || (to === '/runs' && /^\/(compare|conversations)/.test(path))) ? 'page' : undefined}><Icon name={icon} size={18} />{name}</Link>
             </li>
           ))}
         </ul>

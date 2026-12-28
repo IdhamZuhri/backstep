@@ -1,13 +1,16 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { mkdirSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import packageInfo from '../../package.json' with { type: 'json' }
+import { newKey, saveKey } from '../config.ts'
 import { InputError, parseNative } from '../ingest/native.ts'
 import { readOtlpJson, spansToBatch, type OtlpSpan } from '../ingest/otlp.ts'
 import { readOtlpProtobuf } from '../ingest/protobuf.ts'
 import { compareRuns, getConversation, getRun, listAgents, listRuns, overview, type RunFilter } from '../store/read.ts'
-import { readPrices, savePrices } from '../store/settings.ts'
+import { backupTo } from '../store/db.ts'
+import { checkDays, countOldRuns, deleteOldRuns, readKeepDays, readPrices, saveKeepDays, savePrices } from '../store/settings.ts'
 import { deleteRuns, exportRuns, importRuns } from '../store/transfer.ts'
 import { saveBatch } from '../store/write.ts'
 import { HttpError, readBody, readJson } from './body.ts'
@@ -18,6 +21,8 @@ export interface AppDeps {
   /** Read on every request, so changing it takes effect at once. */
   key: string
   port: number
+  /** Where the key and backups are saved. */
+  dataDir?: string
   webDir?: string
 }
 
@@ -100,6 +105,11 @@ const MAX_IMPORT = 200_000_000
 
 function routes(deps: AppDeps): Route[] {
   const { db } = deps
+  const dataDir = () => {
+    if (deps.dataDir === undefined) throw new HttpError(400, 'Backstep was started without a data folder.')
+    return deps.dataDir
+  }
+  const settings = () => ({ prices: readPrices(db), keep_days: readKeepDays(db) })
 
   function saveSpans(spans: OtlpSpan[]) {
     const { batch, rejected } = parseNative(spansToBatch(spans))
@@ -156,7 +166,7 @@ function routes(deps: AppDeps): Route[] {
     {
       method: 'GET', path: /^\/api\/export$/,
       handle: ({ res, query }) => {
-        const name = `backstep-${new Date().toISOString().slice(0, 19).replaceAll(':', '-')}.json`
+        const name = `backstep-${fileTime()}.json`
         res.setHeader('content-disposition', `attachment; filename="${name}"`)
         return exportRuns(db, (text(query, 'ids') ?? '').split(','))
       },
@@ -164,16 +174,50 @@ function routes(deps: AppDeps): Route[] {
     { method: 'POST', path: /^\/api\/import$/, changes: true, handle: async ({ req }) => importRuns(db, await readJson(req, MAX_IMPORT)) },
     {
       method: 'GET', path: /^\/api\/settings$/,
-      handle: ({ req }) => ({ url: `http://${req.headers.host}`, key: deps.key, version: packageInfo.version, prices: readPrices(db) }),
+      handle: ({ req }) => ({ url: `http://${req.headers.host}`, key: deps.key, version: packageInfo.version, data_dir: deps.dataDir ?? null, ...settings() }),
     },
     {
       method: 'PUT', path: /^\/api\/settings$/, changes: true,
       handle: async ({ req }) => {
-        savePrices(db, await readJson(req))
-        return { prices: readPrices(db) }
+        const body = (await readJson(req) ?? {}) as { prices?: unknown; keep_days?: unknown }
+        if (body.prices === undefined && body.keep_days === undefined) throw new HttpError(400, 'Send prices or keep_days.')
+        if (body.keep_days !== undefined && body.keep_days !== null) checkDays(body.keep_days)
+        if (body.prices !== undefined) savePrices(db, body)
+        if (body.keep_days === undefined) return { ...settings(), deleted: 0 }
+        saveKeepDays(db, body.keep_days)
+        return { ...settings(), deleted: deleteOldRuns(db) }
+      },
+    },
+    {
+      method: 'GET', path: /^\/api\/settings\/old-runs$/,
+      handle: ({ query }) => ({ count: countOldRuns(db, checkDays(number(query, 'days'))) }),
+    },
+    {
+      method: 'POST', path: /^\/api\/settings\/key$/, changes: true,
+      handle: () => {
+        const key = newKey()
+        saveKey(dataDir(), key) // saved first, so a failure leaves the old key working
+        deps.key = key
+        return { key }
+      },
+    },
+    {
+      method: 'POST', path: /^\/api\/backup$/, changes: true,
+      handle: () => {
+        const folder = join(dataDir(), 'backups')
+        mkdirSync(folder, { recursive: true })
+        const path = join(folder, `backstep-${fileTime()}.db`)
+        backupTo(db, path)
+        return { path, bytes: statSync(path).size }
       },
     },
   ]
+}
+
+/** The local date and time, safe to use in a file name. */
+function fileTime(): string {
+  const now = new Date()
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 23).replace(/[:.]/g, '-')
 }
 
 export function createApp(deps: AppDeps): Server {
