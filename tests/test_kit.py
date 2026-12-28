@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import functools
 import io
 import json
 import os
@@ -280,6 +281,157 @@ class KitTest(unittest.TestCase):
             backstep.configure(url=self.server.url)
         found = self.runs("offline")
         self.assertEqual([[f["run"]["status"], f["run"]["step_count"]] for f in found], [["ok", 2], ["ok", 2]])
+
+    def names(self, nodes):
+        return [[n["name"], self.names(n["children"])] if n["children"] else n["name"] for n in nodes]
+
+    def test_a_stream_closed_after_its_run_never_captures_the_next_run(self):
+        def stream():
+            with step("model", type="model"):
+                yield 1
+                yield 2
+
+        opened = []
+
+        @trace(name="stream-fails")
+        def fails():
+            opened.append(stream())
+            next(opened[0])
+            raise ValueError("stop")
+
+        @trace(name="stream-returned")
+        def returns():
+            opened.append(stream())
+            next(opened[-1])
+            return "started"
+
+        @trace(name="stream-next")
+        def later():
+            with step("own"):
+                pass
+            opened[-1].close()  # an old stream ends while another run works
+            with step("after"):
+                pass
+
+        with self.assertRaises(ValueError):
+            fails()
+        later()
+        returns()
+        later()
+        returns()
+        opened[-1].close()  # or between two runs
+        later()
+        found = self.runs("stream-next")
+        self.assertEqual([self.names(r["tree"]) for r in found], [[["stream-next", ["own", "after"]]]] * 3)
+        self.assertEqual(self.runs("stream-fails")[0]["run"]["status"], "error")
+
+    def test_two_streams_at_once_do_not_become_parents_of_later_steps(self):
+        def stream(name):
+            with step(name, type="model"):
+                yield 1
+                yield 2
+
+        @trace(name="two-streams")
+        def work():
+            a, b = stream("a"), stream("b")
+            next(a), next(b)
+            list(a), list(b)
+            with step("after"):
+                pass
+
+        work()
+        [root] = self.runs("two-streams")[0]["tree"]
+        self.assertIn("after", [c["name"] for c in root["children"]])
+
+    def test_errors_thrown_into_a_generator_reach_it(self):
+        seen = []
+
+        @contextlib.contextmanager
+        @trace(name="manager")
+        def manager():
+            try:
+                yield "value"
+            except KeyError as error:
+                seen.append(error.args[0])
+
+        with manager() as value:
+            self.assertEqual(value, "value")
+            raise KeyError("undo")
+
+        @contextlib.asynccontextmanager
+        @trace(name="manager-async")
+        async def manager_async():
+            try:
+                yield 1
+            except KeyError as error:
+                seen.append(error.args[0])
+
+        async def use():
+            async with manager_async():
+                raise KeyError("undo async")
+
+        asyncio.run(use())
+        self.assertEqual(seen, ["undo", "undo async"])
+        self.assertEqual([self.runs(n)[0]["run"]["status"] for n in ("manager", "manager-async")], ["ok", "ok"])
+
+    def test_long_emoji_text_still_arrives(self):
+        @trace(name="emoji")
+        def work(text):
+            return text
+
+        work("\U0001f600" * 1_000_000)
+        run = self.runs("emoji")[0]["run"]
+        self.assertEqual([run["status"], run["step_count"]], ["ok", 1])
+        self.assertEqual(set(run["output"]), {"\U0001f600"})
+
+    def test_unusual_details_do_not_lose_the_run(self):
+        @trace(name="odd-details", version=1.2, conversation_id=7, tags=["a", 5])
+        def work():
+            with step("chat", type="model", model=3) as s:
+                s.tokens_in, s.tokens_out, s.cost = float("nan"), 5.0, float("inf")
+            return "broken \ud800 text"
+
+        self.assertEqual(work(), "broken \ud800 text")
+        found = self.runs("odd-details")[0]
+        self.assertEqual([found["run"][k] for k in ("version", "conversation_id", "tags", "status", "step_count")], ["1.2", "7", ["a", "5"], "ok", 2])
+        self.assertEqual(found["tree"][0]["children"][0]["tokens_out"], 5)
+
+    def test_a_partial_function_can_be_traced(self):
+        self.assertEqual(trace(agent="shop")(functools.partial(pow, 2))(5), 32)
+        self.assertEqual(len(self.runs("pow")), 1)
+
+    def test_linked_objects_are_recorded_quickly(self):
+        people = [{"id": n} for n in range(9)]
+        for person in people:
+            person["friends"] = [p for p in people if p is not person]
+        started = time.monotonic()
+        trace(name="linked")(lambda x: None)(people)
+        self.assertLess(time.monotonic() - started, 2)
+        self.assertEqual(self.runs("linked")[0]["run"]["status"], "ok")
+
+    def test_steps_of_a_working_run_are_already_nested(self):
+        inside = threading.Event()
+        go_on = threading.Event()
+
+        @trace(name="nested-live")
+        def work():
+            with step("outer"):
+                with step("inner"):
+                    pass
+                inside.set()
+                go_on.wait(10)
+
+        thread = threading.Thread(target=work)
+        thread.start()
+        try:
+            inside.wait(10)
+            found = self.runs("nested-live")[0]
+            self.assertEqual(found["run"]["status"], "running")
+            self.assertEqual(self.names(found["tree"]), [["nested-live", [["outer", ["inner"]]]]])
+        finally:
+            go_on.set()
+            thread.join()
+        self.assertEqual(self.runs("nested-live")[0]["run"]["step_count"], 3)
 
     def script(self, name, ending):
         code = textwrap.dedent(f"""

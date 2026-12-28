@@ -33,7 +33,15 @@ from collections import deque
 __all__ = ["configure", "trace", "step", "flush"]
 
 _settings = {"url": None, "key": None, "agent": None, "version": None}
-_active = contextvars.ContextVar("backstep_active", default=None)  # (run id, step id)
+_active = contextvars.ContextVar("backstep_active", default=None)  # the _Step that is working now
+
+
+def _current():
+    """The step that is working now. A step can stay marked as active after it ended, for example in an unfinished stream."""
+    found = _active.get()
+    while found and (found.ended or found.root.ended):
+        found = found.parent
+    return found
 
 
 def configure(url=None, key=None, agent=None, version=None):
@@ -50,15 +58,17 @@ def trace(agent=None, version=None, name=None, conversation_id=None, tags=None):
         return trace()(agent)
 
     def decorate(function):
-        label = name or function.__name__
+        inner = getattr(function, "func", None)  # functools.partial has no name of its own
+        label = str(name or getattr(function, "__name__", None) or getattr(inner, "__name__", None) or type(function).__name__)
 
         def begin(args, kwargs):
             data = _arguments(function, args, kwargs)
-            if _active.get():
+            if _current():
                 return _Step(label, "agent", data)
             run = {
-                "id": str(uuid.uuid4()), "name": label, "agent": agent or _settings["agent"] or "my-agent",
-                "version": version or _settings["version"], "conversation_id": conversation_id, "tags": tags,
+                "id": str(uuid.uuid4()), "name": label, "agent": _text(agent or _settings["agent"] or "my-agent"),
+                "version": _text(version or _settings["version"]), "conversation_id": _text(conversation_id),
+                "tags": [_text(tag) for tag in tags] if isinstance(tags, (list, tuple, set)) else None,
                 "status": "running", "start_us": _now(), "input": _snapshot(data),
             }
             _sender.add("runs", run, urgent=True)
@@ -67,42 +77,58 @@ def trace(agent=None, version=None, name=None, conversation_id=None, tags=None):
         if inspect.isasyncgenfunction(function):
             @functools.wraps(function)
             async def wrapper(*args, **kwargs):
-                root, items, source, sent = begin(args, kwargs), [], function(*args, **kwargs), None
+                root, items, source = begin(args, kwargs), [], function(*args, **kwargs)
                 inside = _Inside(root.enter())
+                resume, value = source.asend, None
                 try:
                     while True:
                         with inside:
                             try:
-                                item = await source.asend(sent)
+                                item = await resume(value)
                             except StopAsyncIteration:
                                 break
                         items.append(item)
-                        sent = yield item
+                        try:
+                            resume, value = source.asend, (yield item)
+                        except GeneratorExit:
+                            raise
+                        except BaseException as error:  # the caller threw it in, so the function must see it
+                            resume, value = source.athrow, error
                 except BaseException as error:
-                    with inside:
-                        await source.aclose()
-                    root.finish(None if isinstance(error, GeneratorExit) else error, items)
+                    try:
+                        with inside:
+                            await source.aclose()
+                    finally:
+                        root.finish(None if isinstance(error, GeneratorExit) else error, items)
                     raise
                 root.finish(None, items)
         elif inspect.isgeneratorfunction(function):
             @functools.wraps(function)
             def wrapper(*args, **kwargs):
-                root, items, source, sent = begin(args, kwargs), [], function(*args, **kwargs), None
+                root, items, source = begin(args, kwargs), [], function(*args, **kwargs)
                 inside = _Inside(root.enter())
+                resume, value = source.send, None
                 try:
                     while True:
                         with inside:
                             try:
-                                item = source.send(sent)
+                                item = resume(value)
                             except StopIteration as end:
                                 result = end.value
                                 break
                         items.append(item)
-                        sent = yield item
+                        try:
+                            resume, value = source.send, (yield item)
+                        except GeneratorExit:
+                            raise
+                        except BaseException as error:  # the caller threw it in, so the function must see it
+                            resume, value = source.throw, error
                 except BaseException as error:
-                    with inside:
-                        source.close()
-                    root.finish(None if isinstance(error, GeneratorExit) else error, items)
+                    try:
+                        with inside:
+                            source.close()
+                    finally:
+                        root.finish(None if isinstance(error, GeneratorExit) else error, items)
                     raise
                 root.finish(None, items)
                 return result
@@ -153,7 +179,11 @@ class _Step:
         self.cost = None
         self._extra = {}
         self._run = run
-        self._base = {"name": name, "type": type, "input": input, "model": model, "provider": provider}
+        self._base = {"name": _text(name), "type": type, "input": input, "model": _text(model), "provider": _text(provider)}
+        self._shown = False  # Backstep has heard of this step
+        self.parent = None
+        self.root = self
+        self.ended = False
 
     def set(self, key, value):
         """Adds any extra detail to the step."""
@@ -161,14 +191,24 @@ class _Step:
 
     def enter(self):
         """Prepares the step and returns the value that marks it as active."""
-        parent = _active.get()
-        run_id = self._run["id"] if self._run else parent and parent[0]
-        if not run_id:
+        parent = None if self._run else _current()
+        if not self._run and not parent:
             self._base = None  # outside a run, so there is nothing to record
             return None
-        parent_id = parent[1] if parent and not self._run else None
-        self._base.update(id=str(uuid.uuid4()), run_id=run_id, parent_id=parent_id, start_us=_now(), input=_snapshot(self._base["input"]))
-        return run_id, self._base["id"]
+        self.parent = parent
+        self.root = parent.root if parent else self
+        self._base.update(
+            id=str(uuid.uuid4()), run_id=parent._base["run_id"] if parent else self._run["id"], parent_id=parent._base["id"] if parent else None,
+            start_us=_now(), input=_snapshot(self._base["input"]))
+        return self
+
+    def _show_parents(self):
+        """Steps are sent when they end, so tell Backstep about the ones above that are still working."""
+        above = self.parent
+        while above and not above._shown:
+            above._shown = True
+            _sender.add("steps", {**above._base, "input": None, "status": "running"})
+            above = above.parent
 
     def finish(self, error, output):
         if not self._base:
@@ -176,20 +216,28 @@ class _Step:
         if isinstance(error, SystemExit) and not error.code:
             error = None  # a normal exit
         end = {"status": "error" if error else "ok", "end_us": _now(), "output": _snapshot(output), "error": _describe(error) if error else None}
-        details = {"tokens_in": self.tokens_in, "tokens_out": self.tokens_out, "cost": self.cost, "attributes": _snapshot(self._extra)}
+        details = {
+            "tokens_in": _number(self.tokens_in, int), "tokens_out": _number(self.tokens_out, int), "cost": _number(self.cost, float),
+            "attributes": _snapshot(self._extra)}
+        self._show_parents()
+        self._shown = self.ended = True
         _sender.add("steps", {**self._base, **end, **details})
         if self._run:
             _sender.add("runs", {**self._run, **end})
 
     def __enter__(self):
-        self._outer = _active.get()
-        inside = self.enter()
-        if inside:
-            _active.set(inside)
+        self._outer = _current()
+        if self.enter():
+            _active.set(self)
         return self
 
     def __exit__(self, _type, error, _traceback):
-        _active.set(self._outer)
+        # An old stream may end while something else is active. Leave that alone.
+        active = _active.get()
+        while active and active is not self:
+            active = active.parent
+        if active:
+            _active.set(self._outer)
         self.finish(error, self.output)
         return False
 
@@ -227,6 +275,22 @@ def _now():
         return _last_time
 
 
+def _text(value):
+    try:
+        return None if value is None else str(value)
+    except Exception:
+        return None
+
+
+def _number(value, kind):
+    """The value as a number the server accepts, or None."""
+    try:
+        number = kind(value)
+        return number if math.isfinite(number) and number >= 0 else None
+    except Exception:
+        return None
+
+
 def _describe(error):
     try:
         return f"{type(error).__name__}: {error}"
@@ -240,7 +304,7 @@ _MAX_TEXT = 1_000_100  # slightly above the server's limit, so the server marks 
 def _snapshot(value):
     """Copies a value into something that can always be written as JSON. Never raises."""
     try:
-        copy = _plain(value, ())
+        copy = _plain(value, (), [_MAX_TEXT])
         if isinstance(copy, (dict, list)):
             text = json.dumps(copy, ensure_ascii=False)
             return text[:_MAX_TEXT] if len(text) > _MAX_TEXT else copy
@@ -249,7 +313,14 @@ def _snapshot(value):
         return "[could not be recorded]"
 
 
-def _plain(value, parents):
+_FULL = "[not recorded: too much data]"
+
+
+def _plain(value, parents, room):
+    """`room` holds the number of characters left. Without it, objects that link to each other would grow without end."""
+    if room[0] <= 0:
+        return _FULL
+    room[0] -= len(value) + 4 if isinstance(value, str) else 4
     if value is None or isinstance(value, bool):
         return value
     if isinstance(value, str):
@@ -269,15 +340,27 @@ def _plain(value, parents):
     inside = (*parents, id(value))
     try:
         if isinstance(value, dict):
-            return {str(k): _plain(v, inside) for k, v in value.items()}
+            result = {}
+            for key, item in value.items():
+                key = str(key)
+                room[0] -= len(key) + 4
+                result[key] = _plain(item, inside, room)
+                if room[0] <= 0:
+                    break
+            return result
         if isinstance(value, (list, tuple, set, frozenset, deque)):
-            return [_plain(v, inside) for v in value]
+            result = []
+            for item in value:
+                result.append(_plain(item, inside, room))
+                if room[0] <= 0:
+                    break
+            return result
         if dataclasses.is_dataclass(value) and not isinstance(value, type):
-            return {f.name: _plain(getattr(value, f.name, None), inside) for f in dataclasses.fields(value)}
+            return {f.name: _plain(getattr(value, f.name, None), inside, room) for f in dataclasses.fields(value)}
         if not isinstance(value, type):
             for method in ("model_dump", "isoformat"):  # Pydantic models, dates and times
                 if callable(getattr(value, method, None)):
-                    return _plain(getattr(value, method)(), inside)
+                    return _plain(getattr(value, method)(), inside, room)
         return repr(value)[:_MAX_TEXT]
     except Exception:
         return "[could not be recorded]"
@@ -306,8 +389,9 @@ class _Sender:
 
     def add(self, kind, item, urgent=False):
         try:
-            data = json.dumps(item).encode()
-        except (TypeError, ValueError) as error:
+            # Not escaped: an emoji would take 12 bytes instead of 4. Half characters become "?".
+            data = json.dumps(item, ensure_ascii=False, allow_nan=False).encode("utf-8", "replace")
+        except Exception as error:
             return self.warn(f"a step was not recorded ({_describe(error)}).")
         with self.changed:
             if not self.queue:
