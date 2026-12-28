@@ -40,6 +40,8 @@ export interface RunIn {
   source?: Source
   prompt_version?: string | null
   tags?: string[]
+  /** Worked out from a step because the run itself has not arrived. The real run replaces it. */
+  guess?: boolean
 }
 
 /** Every way of sending data is converted to this before it is saved. */
@@ -77,7 +79,8 @@ export interface StepRow {
   parent_id: string | null
   name: string
   type: StepType
-  status: Status
+  /** 'interrupted' when the run stopped before the step ended. */
+  status: Status | 'interrupted'
   start_us: number
   end_us: number | null
   input: unknown

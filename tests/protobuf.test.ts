@@ -83,3 +83,10 @@ test('the OTLP address accepts protobuf', async () => {
   assert.equal(tree[0]!.children[0]!.error, 'no such order')
   assert.equal((await send(app.port, 'POST', '/v1/traces', headers, binary.subarray(0, 50))).status, 400)
 })
+
+test('kind and flags say when the parent is in another program', () => {
+  const span = (...more: Uint8Array[]) => readOtlpProtobuf(field(1, field(2, field(2, Buffer.concat([field(4, Buffer.alloc(8, 1)), ...more])))))[0]!.remoteParent
+  const kind = (n: number) => Uint8Array.of(6 << 3, n)
+  const flags = (n: number) => { const b = Buffer.alloc(6); b[0] = 0x85; b[1] = 1; b.writeUInt32LE(n, 2); return b }
+  assert.deepEqual([span(), span(kind(2)), span(kind(1)), span(flags(0x300)), span(flags(0x100), kind(2))], [undefined, true, undefined, true, undefined])
+})

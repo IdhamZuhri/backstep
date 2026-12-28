@@ -20,8 +20,8 @@ export async function serveFile(res: ServerResponse, webDir: string, pathname: s
   }
   let file = resolve(join(root, name))
   if (name.includes('\0') || (file !== root && !file.startsWith(root + sep))) throw new HttpError(404, 'Page not found.')
-  // Addresses without a file extension are pages inside the web app.
-  if (!extname(file)) file = join(root, 'index.html')
+  // Addresses without a file extension are pages inside the web app. The ids of runs and conversations may contain dots.
+  if (!extname(file) || /^\/(runs|conversations)\//.test(name)) file = join(root, 'index.html')
 
   let content: Buffer
   try {

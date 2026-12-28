@@ -42,7 +42,7 @@ function runRow(run: RunIn, nowUs: number): Row {
     name: run.name === undefined ? null : cut(run.name, 1000), status: run.status, start_us: run.start_us, end_us: run.end_us ?? null,
     input: pack(run.input).json, output: pack(run.output).json, error: run.error == null ? null : cut(run.error, MAX_BYTES),
     source: run.source ?? null, prompt_version: run.prompt_version ?? null, tags: run.tags ? JSON.stringify(run.tags) : null,
-    updated_us: nowUs, placeholder: 0,
+    updated_us: nowUs, placeholder: Number(run.guess ?? false),
   }
 }
 
@@ -108,6 +108,11 @@ export function saveBatch(db: DatabaseSync, batch: RunBatch, nowUs = Date.now() 
     for (const run of batch.runs) {
       touched.add(run.id)
       const old = findRun(run.id)
+      // The top step starts first, so an earlier start is the better guess. A guess never replaces the real run.
+      if (run.guess && old && (!old.placeholder || (old.agent !== UNKNOWN_AGENT && (old.start_us as number) < run.start_us))) {
+        sql('update runs set updated_us = max(updated_us, ?) where id = ?').run(nowUs, run.id)
+        continue
+      }
       // A placeholder holds only guesses, so the real run replaces it.
       putRun(merge(old?.placeholder ? { updated_us: old.updated_us! } : old, runRow(run, nowUs)))
     }
@@ -118,8 +123,8 @@ export function saveBatch(db: DatabaseSync, batch: RunBatch, nowUs = Date.now() 
         const old = findRun(step.run_id)
         if (old) sql('update runs set updated_us = max(updated_us, ?) where id = ?').run(nowUs, step.run_id)
         else {
-          const guess: RunIn = { id: step.run_id, agent: UNKNOWN_AGENT, status: 'running', start_us: step.start_us }
-          putRun({ ...runRow(guess, nowUs), placeholder: 1 })
+          const guess: RunIn = { id: step.run_id, agent: UNKNOWN_AGENT, status: 'running', start_us: step.start_us, guess: true }
+          putRun(runRow(guess, nowUs))
         }
       }
       sql('update runs set start_us = min(start_us, ?) where id = ? and placeholder = 1').run(step.start_us, step.run_id)

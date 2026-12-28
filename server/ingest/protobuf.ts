@@ -1,5 +1,5 @@
 import { InputError } from './native.ts'
-import { nanosToMicros, type OtlpEvent, type OtlpSpan } from './otlp.ts'
+import { isRemote, nanosToMicros, type OtlpEvent, type OtlpSpan } from './otlp.ts'
 
 export class ProtobufError extends InputError {
   constructor(problem: string) {
@@ -47,6 +47,10 @@ class Reader {
 
   fixed64(): bigint {
     return this.view.getBigUint64(this.advance(8), true)
+  }
+
+  fixed32(): number {
+    return this.view.getUint32(this.advance(4), true)
   }
 
   double(): number {
@@ -144,6 +148,8 @@ function readStatus(bytes: Uint8Array): OtlpSpan['status'] {
 
 function readSpan(bytes: Uint8Array, resource: Fields, scope: string): OtlpSpan {
   const span: OtlpSpan = { traceId: '', spanId: '', name: '', startUs: 0, endUs: 0, attributes: {}, events: [], status: { code: 0 }, resource, scope }
+  let kind = 0
+  let flags = 0
   const hex = (r: Reader) => Buffer.from(r.data()).toString('hex')
   read(bytes, {
     1: [2, (r) => (span.traceId = hex(r))],
@@ -153,12 +159,15 @@ function readSpan(bytes: Uint8Array, resource: Fields, scope: string): OtlpSpan 
       if (parent) span.parentSpanId = parent
     }],
     5: [2, (r) => (span.name = r.text())],
+    6: [0, (r) => (kind = Number(r.varint()))],
     7: [1, (r) => (span.startUs = nanosToMicros(r.fixed64()))],
     8: [1, (r) => (span.endUs = nanosToMicros(r.fixed64()))],
     9: [2, (r) => readAttribute(r.data(), span.attributes)],
     11: [2, (r) => span.events.push(readEvent(r.data()))],
     15: [2, (r) => (span.status = readStatus(r.data()))],
+    16: [5, (r) => (flags = r.fixed32())],
   })
+  if (span.parentSpanId && isRemote(flags, kind)) span.remoteParent = true
   return span
 }
 

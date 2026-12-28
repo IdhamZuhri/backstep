@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -13,7 +13,7 @@ after(() => rmSync(root, { recursive: true, force: true }))
 const pragma = (db: DatabaseSync, name: string) =>
   Object.values(db.prepare(`pragma ${name}`).get() as Record<string, unknown>)[0]
 
-test('creates schema version 1', () => {
+test('creates the newest schema version', () => {
   const db = openDb(join(root, 'new.db'))
   assert.equal(pragma(db, 'user_version'), 2)
   assert.equal(pragma(db, 'journal_mode'), 'wal')
@@ -60,4 +60,15 @@ test('key is created once', () => {
   assert.match(first.key, /^[A-Za-z0-9_-]{43}$/)
   assert.equal(loadConfig(dir).key, first.key)
   assert.equal(first.port, 4747)
+})
+
+test('restoring an upgrade backup works, and never overwrites it', () => {
+  const path = join(root, 'restore.db')
+  const db = new DatabaseSync(path)
+  db.exec('create table old_data(x)')
+  db.close()
+  openDb(path).close()
+  copyFileSync(`${path}.backup-0`, path)
+  openDb(path).close()
+  assert.ok(existsSync(`${path}.backup-0`) && existsSync(`${path}.backup-0-2`))
 })

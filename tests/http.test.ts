@@ -105,7 +105,7 @@ test('files outside the web folder are never served', async () => {
 
 test('pages are served with a strict policy', async () => {
   const policy = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'"
-  for (const path of ['/', '/runs/abc']) {
+  for (const path of ['/', '/runs/abc', '/runs/run.1', '/conversations/user%40example.com']) {
     const reply = await send(app.port, 'GET', path)
     assert.equal(reply.status, 200)
     assert.match(reply.text, /Backstep/)

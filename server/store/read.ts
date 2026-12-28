@@ -23,7 +23,7 @@ export function toStep(raw: Raw): StepRow {
 }
 
 /** Expects steps in display order. Every step appears exactly once, even if its parent is missing or its links form a loop. */
-export function buildTree(steps: StepRow[]): StepNode[] {
+export function buildTree(steps: StepRow[], working = false): StepNode[] {
   const nodes = new Map<string, StepNode>()
   for (const step of steps) {
     const node: StepNode = { ...step, children: [] }
@@ -57,7 +57,8 @@ export function buildTree(steps: StepRow[]): StepNode[] {
     const parent = node.parent_id === null || node.note === 'loop' ? undefined : nodes.get(node.parent_id)
     if (parent) parent.children.push(node)
     else {
-      if (node.parent_id !== null && node.note !== 'loop') node.note = 'missing parent'
+      // While the run is working, the parent may still be on its way.
+      if (node.parent_id !== null && node.note !== 'loop' && !working) node.note = 'missing parent'
       roots.push(node)
     }
   }
@@ -68,7 +69,10 @@ export function getRun(db: DatabaseSync, id: string, nowUs = Date.now() * 1000):
   const run = db.prepare('select * from runs where id = ?').get(id)
   if (!run) return null
   const steps = db.prepare('select * from steps where run_id = ? order by start_us, id').all(id)
-  return { run: toRun(run, nowUs), tree: buildTree(steps.map(toStep)) }
+  const row = toRun(run, nowUs)
+  const rows = steps.map(toStep)
+  if (row.status === 'interrupted') for (const step of rows) if (step.status === 'running') step.status = 'interrupted'
+  return { run: row, tree: buildTree(rows, row.status === 'running') }
 }
 
 export interface RunFilter {

@@ -143,3 +143,10 @@ test('totals repeated on a parent agent step are not counted twice', () => {
   const only = open(fresh({ runs: [run()], steps: steps.slice(0, 1) })).run
   assert.deepEqual([only.tokens_in, only.cost], [10, 1])
 })
+
+test('while a run is working, a step whose parent has not arrived has no warning', () => {
+  const batch = { runs: [run({ status: 'running', end_us: null })], steps: [step('a', 'later', 0), step('b', null, 1, { status: 'running', end_us: null })] }
+  assert.deepEqual(open(fresh(batch)).tree.map((n) => [n.note, n.status]), [[undefined, 'ok'], [undefined, 'running']])
+  // Once the run has stopped, the parent really is missing and the open step was cut off.
+  assert.deepEqual(open(fresh(batch), NOW + 11 * MINUTE).tree.map((n) => [n.note, n.status]), [['missing parent', 'ok'], [undefined, 'interrupted']])
+})

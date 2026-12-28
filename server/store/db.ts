@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 
 /** Each entry upgrades the database by one version. Never edit an entry that has been released; add a new one. */
@@ -44,6 +45,14 @@ export function backupTo(db: DatabaseSync, path: string): void {
   db.prepare('vacuum into ?').run(path)
 }
 
+/** A backup is never overwritten, for example after it was restored and upgraded again. */
+function unusedName(path: string): string {
+  for (let n = 1; ; n++) {
+    const name = n === 1 ? path : `${path}-${n}`
+    if (!existsSync(name)) return name
+  }
+}
+
 export function openDb(path: string): DatabaseSync {
   const db = new DatabaseSync(path)
   try {
@@ -54,7 +63,7 @@ export function openDb(path: string): DatabaseSync {
     db.exec('pragma journal_mode = wal; pragma synchronous = normal; pragma busy_timeout = 5000')
 
     const isEmpty = (db.prepare('select count(*) as n from sqlite_schema').get() as { n: number }).n === 0
-    if (version < migrations.length && !isEmpty) backupTo(db, `${path}.backup-${version}`)
+    if (version < migrations.length && !isEmpty) backupTo(db, unusedName(`${path}.backup-${version}`))
 
     for (let v = version; v < migrations.length; v++) {
       transaction(db, () => {

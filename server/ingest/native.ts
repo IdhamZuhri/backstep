@@ -29,7 +29,7 @@ const status = oneOf('running', 'ok', 'error')
 
 const runFields: Record<string, Check> = {
   id, agent: id, version: id, conversation_id: id, name: text, status, start_us: time, end_us: time, input: any, output: any,
-  error: text, source: oneOf('live', 'test', 'attack'), prompt_version: id, tags: texts,
+  error: text, source: oneOf('live', 'test', 'attack'), prompt_version: id, tags: texts, guess: flag,
 }
 const stepFields: Record<string, Check> = {
   id, run_id: id, parent_id: id, name: text, type: oneOf('agent', 'model', 'tool', 'search', 'other'), status, start_us: time,

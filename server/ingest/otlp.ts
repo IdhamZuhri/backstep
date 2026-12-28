@@ -13,6 +13,8 @@ export interface OtlpSpan {
   traceId: string
   spanId: string
   parentSpanId?: string
+  /** The parent is in another program, so this is the first step of the agent. */
+  remoteParent?: true
   name: string
   startUs: number
   endUs: number
@@ -54,6 +56,11 @@ function jsonValue(value: unknown): unknown {
 
 const jsonAttributes = (value: unknown): Fields => Object.fromEntries(list(value).map((item) => [String(item.key), jsonValue(item.value)]))
 
+/** Newer libraries say it in the flags. For others, a server or queue span was started by another program. */
+export const isRemote = (flags: number, kind: number): boolean => (flags & 0x100 ? (flags & 0x200) !== 0 : kind === 2 || kind === 5)
+
+const kinds: Record<string, number> = { SPAN_KIND_SERVER: 2, SPAN_KIND_CONSUMER: 5 }
+
 const statusCodes: Record<string, 0 | 1 | 2> = { 1: 1, 2: 2, STATUS_CODE_OK: 1, STATUS_CODE_ERROR: 2 }
 
 export function readOtlpJson(body: unknown): OtlpSpan[] {
@@ -68,6 +75,7 @@ export function readOtlpJson(body: unknown): OtlpSpan[] {
         spans.push({
           traceId: String(raw.traceId ?? '').toLowerCase(), spanId: String(raw.spanId ?? '').toLowerCase(),
           ...(raw.parentSpanId ? { parentSpanId: String(raw.parentSpanId).toLowerCase() } : {}),
+          ...(raw.parentSpanId && isRemote(Number(raw.flags) || 0, kinds[String(raw.kind)] ?? Number(raw.kind)) ? { remoteParent: true as const } : {}),
           name: String(raw.name ?? ''), startUs: jsonTime(raw.startTimeUnixNano), endUs: jsonTime(raw.endTimeUnixNano),
           attributes: jsonAttributes(raw.attributes),
           events: list(raw.events).map((e) => ({ name: String(e.name ?? ''), attributes: jsonAttributes(e.attributes) })),
@@ -125,6 +133,7 @@ const serviceName = (span: OtlpSpan) => {
 
 export function spansToBatch(spans: OtlpSpan[]): RunBatch {
   const batch: RunBatch = { runs: [], steps: [] }
+  const here = new Set(spans.map((span) => `${span.traceId} ${span.spanId}`))
   for (const span of spans) {
     const { found, rest } = readFields(span.attributes)
     const error = errorOf(span)
@@ -143,12 +152,17 @@ export function spansToBatch(spans: OtlpSpan[]): RunBatch {
     }
     batch.steps.push(step)
 
-    if (!span.parentSpanId) {
+    if (!here.has(`${span.traceId} ${span.parentSpanId}`)) {
       const run: RunIn = {
         ...shared, id: span.traceId,
         agent: asText(found.agent) ?? serviceName(span) ?? UNKNOWN_AGENT,
         version: asText(found.version) ?? asText(span.resource['service.version']),
         conversation_id: asText(found.conversation),
+      }
+      if (span.parentSpanId) {
+        run.guess = true
+        // The parent is in this program and still to come, so only who it is can be known.
+        if (!span.remoteParent) Object.assign(run, { status: 'running', end_us: null, name: run.agent, input: null, output: null, error: null })
       }
       batch.runs.push(run)
     }

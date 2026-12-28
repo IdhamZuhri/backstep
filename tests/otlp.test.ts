@@ -152,3 +152,27 @@ test('the OTLP address', async () => {
   assert.deepEqual(JSON.parse(partial.text), { partialSuccess: { rejectedSpans: '1', errorMessage: 'id is required' } })
   assert.equal((await send(app.port, 'POST', '/v1/traces', { ...headers, 'content-type': 'text/plain' }, body)).status, 415)
 })
+
+test('a run called by another service', () => {
+  const id = 'ab'.repeat(16)
+  const load = (...bodies: unknown[]) => {
+    const db = openDb(':memory:')
+    for (const body of bodies) saveBatch(db, spansToBatch(readOtlpJson(body)), 5)
+    const { run, tree } = getRun(db, id, 5)!
+    return [run.agent, run.name, run.status, run.input, tree.length]
+  }
+  const outside = 'ff'.repeat(8)
+  for (const remote of [{ flags: 0x301 }, { kind: 2 }, { kind: 'SPAN_KIND_SERVER' }]) {
+    const top = { ...rootSpan, ...remote, parentSpanId: outside }
+    const expected = ['shop', 'answer', 'ok', 'hi', 1]
+    assert.deepEqual(load(json([top, childSpan])), expected)
+    assert.deepEqual(load(json([childSpan]), json([top])), expected)
+    assert.deepEqual(load(json([top]), json([childSpan])), expected)
+  }
+  // A span that says its parent is in the same program only gives the agent's name: more is still to come.
+  assert.deepEqual(load(json([{ ...childSpan, flags: 0x101 }])).slice(0, 3), ['shop', 'shop', 'running'])
+  // A service that the agent calls never replaces the agent's own run.
+  const helper = { ...childSpan, spanId: '03'.repeat(8), name: 'helper', kind: 2 }
+  assert.deepEqual(load(json([helper]), json([rootSpan])).slice(0, 4), ['shop', 'answer', 'ok', 'hi'])
+  assert.deepEqual(load(json([rootSpan]), json([helper])).slice(0, 4), ['shop', 'answer', 'ok', 'hi'])
+})
