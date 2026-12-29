@@ -246,11 +246,11 @@ compareExperiments(before, after): { rows: { example; before; after; change: 'im
 - `better` or `worse` needs a two-sided sign test on improved against worse examples with p below 0.05: at least 6 changes with none the other way.
 - Only examples with the same input, expected answer and checks are compared. Speed, cost and tokens are shown beside the result.
 
-- [ ] **Step 1: Write failing tests:** 5 improved and 0 worse is `no clear difference`, 6 and 0 is `better`, 8 and 1 is `better`, 7 and 2 is not; 2 of 3 to 3 of 3 is `unstable`; an edited example is counted in `not_compared`; no decided items gives `rate: null`, not 0; the reason names the numbers.
-- [ ] **Step 2:** `node --test tests/score.test.ts` - Expected: FAIL.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4:** `npm test` - Expected: PASS.
-- [ ] **Step 5: Commit** `feat: compare two versions of an agent`.
+- [x] **Step 1: Write failing tests:** 5 improved and 0 worse is `no clear difference`, 6 and 0 is `better`, 8 and 1 is `better`, 7 and 2 is not; 2 of 3 to 3 of 3 is `unstable`; an edited example is counted in `not_compared`; no decided items gives `rate: null`, not 0; the reason names the numbers.
+- [x] **Step 2:** `node --test tests/score.test.ts` - Expected: FAIL.
+- [x] **Step 3: Implement.**
+- [x] **Step 4:** `npm test` - Expected: PASS.
+- [x] **Step 5: Commit** `feat: compare two versions of an agent`.
 
 ### Task 9: Sample test set and command line
 

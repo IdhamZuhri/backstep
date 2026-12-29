@@ -213,7 +213,55 @@ export interface Experiment {
   total: number
 }
 
-export type ExperimentDetail = Experiment & { items: ExperimentItem[] }
+export interface ExampleScore {
+  id: string
+  passes: number
+  /** Repeats that clearly passed or failed. */
+  decided: number
+  /** 'unstable' passes only sometimes. */
+  state: 'pass' | 'fail' | 'unstable' | 'unsure'
+}
+
+export interface Score {
+  passed: number
+  failed: number
+  unstable: number
+  unsure: number
+  /** From 0 to 1. null when nothing was decided. */
+  rate: number | null
+  low: number | null
+  high: number | null
+  examples: ExampleScore[]
+  ms: number | null
+  tokens: number | null
+  cost: number | null
+}
+
+export type ExperimentSummary = Experiment & { done: number; score: Omit<Score, 'examples'> }
+export type ExperimentDetail = Experiment & { items: ExperimentItem[]; score: Score }
+
+interface ComparedSide {
+  passes: number
+  decided: number
+  state: ExampleScore['state']
+  /** A run that failed, if there is one. */
+  run_id: string
+  failed: string[]
+}
+export interface ComparedExample {
+  input: unknown
+  expected: unknown
+  before: ComparedSide
+  after: ComparedSide
+  change: 'improved' | 'worse' | 'unstable' | 'unsure' | 'same'
+}
+export interface Comparison {
+  rows: ComparedExample[]
+  result: 'better' | 'worse' | 'no clear difference'
+  reason: string
+  /** Examples that were added, removed or changed in between. */
+  not_compared: number
+}
 
 export interface JudgeAccuracy {
   check_id: string

@@ -152,3 +152,15 @@ test('only a target you save can say how to start an agent', async () => {
   await ok('DELETE', '/api/targets/tried')
   assert.equal(await ok('GET', '/api/targets/tried'), null)
 })
+
+test('experiments are listed with their score and compared', async () => {
+  const set = await makeSet('scored', ['satu', 'crash'])
+  const first = await finished(await start(set.id, { version: '1', note: 'lama' }))
+  const second = await finished(await start(set.id, { version: '2' }))
+  const list = await ok('GET', `/api/experiments?set_id=${set.id}`)
+  assert.deepEqual(list.map((e: { version: string; score: { rate: number } }) => [e.version, e.score.rate]), [['2', 0.5], ['1', 0.5]])
+  assert.deepEqual([second.score.passed, second.score.failed], [1, 1])
+  const c = await ok('GET', `/api/experiments/${second.id}/compare?before=${first.id}`)
+  assert.deepEqual([c.result, c.rows.length, c.not_compared, c.before.version, c.after.version], ['no clear difference', 2, 0, '1', '2'])
+  assert.equal((await call('GET', `/api/experiments/${second.id}/compare?before=nope`)).status, 404)
+})

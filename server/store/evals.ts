@@ -3,8 +3,9 @@ import { isDeepStrictEqual } from 'node:util'
 import type { DatabaseSync } from 'node:sqlite'
 import { readRule, type Check, type CheckRule, type Outcome } from '../checks/types.ts'
 import { InputError } from '../ingest/native.ts'
+import { score } from '../runner/score.ts'
 import type { Target } from '../runner/target.ts'
-import type { Example, Experiment, ExperimentDetail, ExperimentItem, JudgeAccuracy, Rating, ResultRow, TestSet, TestSetSummary } from '../types.ts'
+import type { Example, Experiment, ExperimentDetail, ExperimentItem, ExperimentSummary, JudgeAccuracy, Rating, ResultRow, TestSet, TestSetSummary } from '../types.ts'
 import { transaction } from './db.ts'
 import { getRun } from './read.ts'
 
@@ -278,7 +279,18 @@ export function getExperiment(db: DatabaseSync, id: string): ExperimentDetail | 
   const row = db.prepare('select * from experiments where id = ?').get(id)
   if (!row) return null
   const items = db.prepare('select * from experiment_items where experiment_id = ? order by position, repeat').all(id).map(toItem)
-  return { ...(row as unknown as Experiment), items }
+  return { ...(row as unknown as Experiment), items, score: score(items) }
+}
+
+/** Newest first. */
+export function listExperiments(db: DatabaseSync, setId?: string): ExperimentSummary[] {
+  const rows = db.prepare('select * from experiments where ? is null or set_id = ? order by started_us desc, rowid desc limit 50').all(setId ?? null, setId ?? null) as unknown as Experiment[]
+  const find = db.prepare('select example_id, verdict, ms, tokens, cost from experiment_items where experiment_id = ?')
+  return rows.map((row) => {
+    const items = find.all(row.id) as unknown as ExperimentItem[]
+    const { examples: _examples, ...shown } = score(items)
+    return { ...row, done: items.filter((i) => i.verdict !== null).length, score: shown }
+  })
 }
 
 export function deleteExperiment(db: DatabaseSync, id: string): boolean {

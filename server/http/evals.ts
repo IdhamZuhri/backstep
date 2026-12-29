@@ -3,11 +3,12 @@ import { checkRun, judgeRun } from '../checks/run.ts'
 import { readRule } from '../checks/types.ts'
 import type { LocalAi } from '../local-ai/ollama.ts'
 import {
-  addExampleFromRun, archiveCheck, deleteExperiment, deleteTarget, deleteTestSet, exportTestSet, getCheck, getExperiment, getTarget, getTestSet, importTestSet, judgeAccuracy, listChecks, listTestSets, listTools,
+  addExampleFromRun, archiveCheck, deleteExperiment, deleteTarget, deleteTestSet, exportTestSet, getCheck, getExperiment, getTarget, getTestSet, importTestSet, judgeAccuracy, listChecks, listExperiments, listTestSets, listTools,
   readRating, saveCheck, saveRating, saveTarget, saveTestSet, setAgreement, type TestSetIn,
 } from '../store/evals.ts'
 import type { ExperimentIn, Runner } from '../runner/experiment.ts'
 import { transaction } from '../store/db.ts'
+import { compareExperiments } from '../runner/score.ts'
 import { HttpError, readJson } from './body.ts'
 import { fileTime, found, text, type Route } from './route.ts'
 
@@ -125,6 +126,15 @@ export function evalRoutes({ db, ai, runner }: EvalDeps): Route[] {
     },
 
     { method: 'POST', path: /^\/api\/experiments$/, changes: true, handle: async ({ req }) => ({ id: runner.start((await readFields(req)) as unknown as ExperimentIn) }) },
+    { method: 'GET', path: /^\/api\/experiments$/, handle: ({ query }) => listExperiments(db, text(query, 'set_id')) },
+    {
+      method: 'GET', path: /^\/api\/experiments\/([^/]+)\/compare$/,
+      handle: ({ params, query }) => {
+        const { items: after, ...second } = found(getExperiment(db, params[0]!), 'Experiment')
+        const { items: before, ...first } = found(getExperiment(db, text(query, 'before') ?? ''), 'Experiment')
+        return { ...compareExperiments(before, after), before: first, after: second }
+      },
+    },
     { method: 'GET', path: /^\/api\/experiments\/([^/]+)$/, handle: ({ params }) => found(getExperiment(db, params[0]!), 'Experiment') },
     {
       method: 'POST', path: /^\/api\/experiments\/([^/]+)\/stop$/, changes: true,
