@@ -8,7 +8,7 @@
  * It understands simple English and Malay. Clearun can also start it for each test question, with: node agent.ts
  */
 import { parseArgs } from 'node:util'
-import { serve, step, trace } from '../../kits/js/clearun.ts'
+import { prompt, serve, step, trace } from '../../kits/js/clearun.ts'
 import data from './script.json' with { type: 'json' }
 
 type Order = (typeof data.orders)['1042'] | (typeof data.orders)['1044']
@@ -47,7 +47,9 @@ const makeReply = (question: string, kind: keyof typeof data.replies, order?: Pa
     const malay = isMalay(question)
     const values: Record<string, unknown> = { ...order, days: order?.days_since_delivery, policy }
     if (malay && order?.status) values.status = data.status_ms[order.status as keyof typeof data.status_ms]
-    return (malay ? data.replies_ms : data.replies)[kind].replaceAll(/\{(\w+)\}/g, (_, name: string) => String(values[name]))
+    const answer = (malay ? data.replies_ms : data.replies)[kind].replaceAll(/\{(\w+)\}/g, (_, name: string) => String(values[name]))
+    // Without a model, this prompt is the shape of the reply. Change it in Clearun and the next answer changes too.
+    return prompt('shop-support-reply', { default: '{{answer}}', variables: { answer } })
   })
 
 type Kind = keyof typeof data.replies

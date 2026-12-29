@@ -1,14 +1,27 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
-import { NAME, NAME_RULE } from '../prompts/text.ts'
+import { LocalAiError, type LocalAi } from '../local-ai/ollama.ts'
+import { fill, NAME, NAME_RULE, variablesOf } from '../prompts/text.ts'
 import { fetchPrompt, getPrompt, hidePrompt, listPrompts, promptNumbers, savePrompt, setLive, undoLive } from '../store/prompts.ts'
 import { HttpError, readJson } from './body.ts'
 import { found, number, text, type Route } from './route.ts'
 
+const SAMPLE = resolve(import.meta.dirname, '../../examples/shop-agent/prompts.json')
+
 export interface PromptDeps {
   db: DatabaseSync
+  ai: LocalAi
 }
 
-export function promptRoutes({ db }: PromptDeps): Route[] {
+const isText = (value: unknown): value is string => typeof value === 'string' && value.trim() !== ''
+
+/** A problem with the local AI is not a mistake in the request, and its message is meant for the user. */
+const fromAi = <T>(work: Promise<T>): Promise<T> => work.catch((error: unknown) => {
+  throw error instanceof LocalAiError ? new HttpError(503, error.message) : error
+})
+
+export function promptRoutes({ db, ai }: PromptDeps): Route[] {
   const existing = (name: string) => found(getPrompt(db, name), 'Prompt').name
 
   return [
@@ -43,6 +56,37 @@ export function promptRoutes({ db }: PromptDeps): Route[] {
         const { hidden } = ((await readJson(req)) ?? {}) as { hidden?: unknown }
         if (typeof hidden !== 'boolean') throw new HttpError(400, 'Send hidden: true or false.')
         return hidePrompt(db, existing(params[0]!), hidden)
+      },
+    },
+    {
+      method: 'POST', path: /^\/api\/sample\/prompts$/, pageOnly: true,
+      handle: () => {
+        const { prompts } = JSON.parse(readFileSync(SAMPLE, 'utf8')) as { prompts: { name: string; live: number; versions: { text: string; note: string }[] }[] }
+        const missing = prompts.filter((p) => !getPrompt(db, p.name))
+        for (const { name, live, versions } of missing) {
+          for (const version of versions) savePrompt(db, { name, ...version })
+          setLive(db, name, live)
+        }
+        return { added: missing.length }
+      },
+    },
+    { method: 'GET', path: /^\/api\/models$/, handle: () => fromAi(ai.models()) },
+    {
+      method: 'POST', path: /^\/api\/playground$/, changes: true,
+      handle: async ({ req, res }) => {
+        const { model, text, variables, message, temperature = 0, max_tokens: most = 500 } = ((await readJson(req)) ?? {}) as Record<string, unknown>
+        if (!isText(model)) throw new HttpError(400, 'Choose a model.')
+        if (!isText(text)) throw new HttpError(400, 'Write the text of the prompt.')
+        if (!isText(message)) throw new HttpError(400, 'Write a question.')
+        if (typeof variables !== 'object' || variables === null || !Object.values(variables).every((v) => typeof v === 'string')) throw new HttpError(400, 'Each variable needs a text.')
+        if (typeof temperature !== 'number' || !(temperature >= 0 && temperature <= 2)) throw new HttpError(400, 'The temperature must be from 0 to 2.')
+        if (typeof most !== 'number' || !Number.isInteger(most) || most < 1 || most > 2000) throw new HttpError(400, 'The longest answer must be from 1 to 2000 tokens.')
+        const missing = variablesOf(text).filter((name) => !Object.hasOwn(variables, name))
+        if (missing.length) throw new HttpError(400, `Give a value for ${missing.join(', ')}.`)
+
+        const stop = new AbortController()
+        res.once('close', () => stop.abort()) // the page was left, or Stop was pressed
+        return fromAi(ai.chat({ model, system: fill(text, variables as Record<string, string>), user: message, temperature, maxTokens: most }, stop.signal))
       },
     },
   ]

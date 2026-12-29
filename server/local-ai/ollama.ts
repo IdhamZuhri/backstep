@@ -18,8 +18,29 @@ export interface AiState {
   waiting: number
 }
 
+export interface ChatRequest {
+  model: string
+  system: string
+  user: string
+  temperature: number
+  maxTokens: number
+}
+
+export interface ChatReply {
+  text: string
+  ms: number
+  tokens_in: number | null
+  tokens_out: number | null
+  /** The model was not finished when it reached maxTokens. */
+  cut: boolean
+}
+
 export interface LocalAi {
   ask<T>(request: AiRequest, signal?: AbortSignal): Promise<T>
+  /** An answer in the model's own words. */
+  chat(request: ChatRequest, signal?: AbortSignal): Promise<ChatReply>
+  /** The installed models that can write an answer. */
+  models(): Promise<string[]>
   state(): Promise<AiState>
 }
 
@@ -34,56 +55,97 @@ interface Options {
 const CONTEXT = 8192
 const MAX_LETTERS = 20_000
 const KEEP_MS = 9 * 60_000
-const TOO_LONG = 'This run is too long for the local AI to read.'
+const TOO_LONG = 'This text is too long for the local AI to read.'
+const STOPPED = 'Stopped.'
+const OFF = 'Ollama is not running.'
+
+interface Answer {
+  error?: string
+  message?: { content?: string }
+  prompt_eval_count?: number
+  eval_count?: number
+  done_reason?: string
+}
 
 export function createLocalAi({ url, model, firstMs = 120_000, laterMs = 60_000 }: Options): LocalAi {
   let last: Promise<unknown> = Promise.resolve()
   let waiting = 0
-  let warmUntil = 0
+  let warm = { model: '', until: 0 }
 
-  async function send<T>({ system, user, schema, maxTokens = 300 }: AiRequest, signal?: AbortSignal): Promise<T> {
-    if (signal?.aborted) throw new LocalAiError('Stopped.')
-    const name = model()
-    const time = AbortSignal.timeout(Date.now() < warmUntil ? laterMs : firstMs)
+  async function send(name: string, system: string, user: string, more: { format?: object; options: { temperature: number; num_predict: number } }, signal?: AbortSignal): Promise<Answer> {
+    const time = AbortSignal.timeout(warm.model === name && Date.now() < warm.until ? laterMs : firstMs)
     let reply: Response
-    let body: { error?: string; message?: { content?: string }; prompt_eval_count?: number }
+    let body: Answer
     try {
       reply = await fetch(`${url}/api/chat`, {
         method: 'POST', headers: { 'content-type': 'application/json' }, signal: signal ? AbortSignal.any([time, signal]) : time,
         body: JSON.stringify({
-          model: name, stream: false, think: false, keep_alive: '10m', format: schema, options: { temperature: 0, num_ctx: CONTEXT, num_predict: maxTokens },
+          model: name, stream: false, think: false, keep_alive: '10m', format: more.format, options: { temperature: more.options.temperature, num_ctx: CONTEXT, num_predict: more.options.num_predict },
           messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
         }),
       })
-      body = (await reply.json()) as typeof body
+      body = (await reply.json()) as Answer
     } catch {
-      if (signal?.aborted) throw new LocalAiError('Stopped.')
+      if (signal?.aborted) throw new LocalAiError(STOPPED)
       if (time.aborted) throw new LocalAiError('The local AI took too long to answer.')
-      throw new LocalAiError('Ollama is not running.')
+      throw new LocalAiError(OFF)
     }
     if (reply.status === 404) throw new LocalAiError(`The model ${name} is not installed. Get it with: ollama pull ${name}`)
     if (!reply.ok) throw new LocalAiError(`Ollama could not answer: ${String(body.error ?? reply.status).slice(0, 300)}`)
-    warmUntil = Date.now() + KEEP_MS
+    warm = { model: name, until: Date.now() + KEEP_MS }
     // Ollama leaves out the start of a long text without saying so.
-    if ((body.prompt_eval_count ?? 0) + maxTokens > CONTEXT) throw new LocalAiError(TOO_LONG)
+    if ((body.prompt_eval_count ?? 0) + more.options.num_predict > CONTEXT) throw new LocalAiError(TOO_LONG)
+    return body
+  }
+
+  /** One at a time, because the graphics card has room for one job. Someone who stops waiting is free at once. */
+  async function inTurn<T>(letters: number, work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    if (letters > MAX_LETTERS) throw new LocalAiError(TOO_LONG)
+    waiting++
+    const mine = last.then(() => {
+      if (signal?.aborted) throw new LocalAiError(STOPPED)
+      return work()
+    })
+    last = mine.catch(() => {})
+    let leave = () => {}
+    const stopped = new Promise<never>((_, reject) => (leave = () => reject(new LocalAiError(STOPPED))))
+    signal?.addEventListener('abort', leave)
     try {
-      return JSON.parse(body.message?.content ?? '') as T
-    } catch {
-      throw new LocalAiError('The answer of the local AI could not be read.')
+      return await Promise.race([mine, stopped])
+    } finally {
+      signal?.removeEventListener('abort', leave)
+      waiting--
     }
   }
 
   return {
-    async ask<T>(request: AiRequest, signal?: AbortSignal): Promise<T> {
-      if (request.system.length + request.user.length > MAX_LETTERS) throw new LocalAiError(TOO_LONG)
-      waiting++
-      // One at a time, because the graphics card has room for one job.
-      const mine = last.then(() => send<T>(request, signal))
-      last = mine.catch(() => {})
+    ask: <T>({ system, user, schema, maxTokens = 300 }: AiRequest, signal?: AbortSignal) => inTurn(system.length + user.length, async () => {
+      const body = await send(model(), system, user, { format: schema, options: { temperature: 0, num_predict: maxTokens } }, signal)
       try {
-        return await mine
-      } finally {
-        waiting--
+        return JSON.parse(body.message?.content ?? '') as T
+      } catch {
+        throw new LocalAiError('The answer of the local AI could not be read.')
+      }
+    }, signal),
+    chat: ({ model: name, system, user, temperature, maxTokens }, signal) => inTurn(system.length + user.length, async () => {
+      const start = performance.now()
+      const body = await send(name, system, user, { options: { temperature, num_predict: maxTokens } }, signal)
+      return {
+        text: body.message?.content ?? '', ms: Math.round(performance.now() - start), tokens_in: body.prompt_eval_count ?? null, tokens_out: body.eval_count ?? null,
+        cut: body.done_reason === 'length',
+      }
+    }, signal),
+    async models() {
+      const ask = async <T>(path: string, body?: object) => {
+        const reply = await fetch(url + path, { signal: AbortSignal.timeout(5000), ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) })
+        return (await reply.json()) as T
+      }
+      try {
+        const { models } = await ask<{ models: { name: string }[] }>('/api/tags')
+        const abilities = await Promise.all(models.map(({ name }) => ask<{ capabilities?: string[] }>('/api/show', { model: name })))
+        return models.map((m) => m.name).filter((_, i) => abilities[i]!.capabilities?.includes('completion') ?? true)
+      } catch {
+        throw new LocalAiError(OFF)
       }
     },
     async state() {

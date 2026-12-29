@@ -235,13 +235,13 @@ export function diffText(before: string, after: string): DiffLine[]
 - **Make live** asks first and shows the changes. It warns when the new version needs a variable the live one did not have, and when the version has never been tested. A warning never blocks.
 - **Test set:** "Prompt version" next to "Agent version". **Experiment:** the asked version, the versions used, and a clear notice for `prompt_missed` or for two versions of one prompt. **Run:** each version links to its prompt. **Runs:** filter by prompt version.
 
-- [ ] **Step 1: Write failing tests for `diffText`:** equal texts have only `same`; one changed word in a line gives one removed and one added line with only that word marked; Malay words with apostrophes and hyphens (`Jum'at`, `barang-barang`) stay whole; a removed last line and a changed line ending are handled; joining the `same` and `added` text gives the new text exactly, and `same` and `removed` the old one, for 200 random pairs; two texts of 100,000 letters take under 1 second.
-- [ ] **Step 2: Run them.** Expected: FAIL.
-- [ ] **Step 3: Implement `diffText`:** skip the equal start and end, longest common lines in between, then the same by words for lines that replace each other. Above 4 million line pairs, show the middle as removed and added.
-- [ ] **Step 4: Run them.** Expected: PASS.
-- [ ] **Step 5: Build the screens** with the existing parts and style (`docs` design section 7): flat, `+` and `-` signs beside the colours, no arrows, unsaved text kept when a save fails or another version is opened.
-- [ ] **Step 6: Check in the browser** with throwaway data: write, edit, compare, make live, undo, hide; light, dark and narrow; keyboard only; no console messages.
-- [ ] **Step 7: Commit** `feat: screens for prompts`.
+- [x] **Step 1: Write failing tests for `diffText`:** equal texts have only `same`; one changed word in a line gives one removed and one added line with only that word marked; Malay words with apostrophes and hyphens (`Jum'at`, `barang-barang`) stay whole; a removed last line and a changed line ending are handled; joining the `same` and `added` text gives the new text exactly, and `same` and `removed` the old one, for 200 random pairs; two texts of 100,000 letters take under 1 second.
+- [x] **Step 2: Run them.** Expected: FAIL.
+- [x] **Step 3: Implement `diffText`:** skip the equal start and end, longest common lines in between, then the same by words for lines that replace each other. Above 4 million line pairs, show the middle as removed and added.
+- [x] **Step 4: Run them.** Expected: PASS.
+- [x] **Step 5: Build the screens** with the existing parts and style (`docs` design section 7): flat, `+` and `-` signs beside the colours, no arrows, unsaved text kept when a save fails or another version is opened.
+- [x] **Step 6: Check in the browser** with throwaway data: write, edit, compare, make live, undo, hide; light, dark and narrow; keyboard only; no console messages.
+- [x] **Step 7: Commit** `feat: screens for prompts`.
 
 ### Task 8: Free answers from local models
 
@@ -259,11 +259,11 @@ models(): Promise<string[]>          // only those with 'completion', from /api/
 
 `GET /api/models`; `POST /api/playground` with `{ model, text, variables, message, temperature, max_tokens }`. Temperature 0 to 2, default 0. `max_tokens` 1 to 2,000, default 500.
 
-- [ ] **Step 1: Write failing tests:** variables are filled in on the server with `fill`; a missing value is refused and named; `cut` is true when the model stopped at the limit; a model that is not installed is explained; Ollama off gives the existing message; a waiting request that is stopped leaves the queue at once, while the one in front continues; closing the browser's request stops the model; judging and the playground never run at the same time.
-- [ ] **Step 2: Run them.** Expected: FAIL.
-- [ ] **Step 3: Implement.** `ask` and `chat` share the queue. Leaving it at once also closes the open stage 2 problem "Stop can take up to two minutes"; add a test for that in `tests/experiment.test.ts`.
-- [ ] **Step 4: Run them, then the whole suite.** Expected: PASS.
-- [ ] **Step 5: Commit** `feat: free answers from local models, and stop without waiting`.
+- [x] **Step 1: Write failing tests:** variables are filled in on the server with `fill`; a missing value is refused and named; `cut` is true when the model stopped at the limit; a model that is not installed is explained; Ollama off gives the existing message; a waiting request that is stopped leaves the queue at once, while the one in front continues; closing the browser's request stops the model; judging and the playground never run at the same time.
+- [x] **Step 2: Run them.** Expected: FAIL.
+- [x] **Step 3: Implement.** `ask` and `chat` share the queue. Leaving it at once also closes the open stage 2 problem "Stop can take up to two minutes"; add a test for that in `tests/experiment.test.ts`.
+- [x] **Step 4: Run them, then the whole suite.** Expected: PASS.
+- [x] **Step 5: Commit** `feat: free answers from local models, and stop without waiting`.
 
 ### Task 9: Playground
 
@@ -271,9 +271,9 @@ models(): Promise<string[]>          // only those with 'completion', from /api/
 
 **Screen** (`/prompts/try?a=support@2&b=support@3`): the question and the variables on top, shared by all; below them one to three columns, each with a prompt version or your own text, a model and a temperature. "Run" fills the columns one after another and shows time, tokens and "Cut off at the limit". "Stop" keeps what is finished. A question can be taken from a test set. "Save as new version" on a column whose text was changed. A line says that tools are not used here, and links to testing the whole agent. Nothing from the playground is saved as a run.
 
-- [ ] **Step 1: Build it** with the parts from Task 7.
-- [ ] **Step 2: Check in the browser** with `qwen3.5:4b`: two versions side by side in English and Malay, own text saved as a version, stop during the second column, Ollama off (`OLLAMA_URL` pointed at a closed port), leaving the page during an answer; light, dark, narrow, keyboard; no console messages.
-- [ ] **Step 3: Commit** `feat: playground`.
+- [x] **Step 1: Build it** with the parts from Task 7.
+- [x] **Step 2: Check in the browser** with `qwen3.5:4b`: two versions side by side in English and Malay, own text saved as a version, stop during the second column, Ollama off (`OLLAMA_URL` pointed at a closed port), leaving the page during an answer; light, dark, narrow, keyboard; no console messages.
+- [x] **Step 3: Commit** `feat: playground`.
 
 ### Task 10: Sample, proof and documents
 

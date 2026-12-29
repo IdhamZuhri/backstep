@@ -1,9 +1,24 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
+import { request } from 'node:http'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { LocalAiError, type ChatRequest, type LocalAi } from '../server/local-ai/ollama.ts'
 import { KEY, send, startApp } from './helpers.ts'
 
 let app: Awaited<ReturnType<typeof startApp>>
-before(async () => { app = await startApp() })
+let chats: ChatRequest[] = []
+let stopped = 0
+const ai: LocalAi = {
+  ask: async () => assert.fail('not used'), models: async () => ['m:4b'],
+  state: async () => ({ running: true, model: 'm', hasModel: true, loaded: true, waiting: 0 }),
+  chat: async (call, signal) => {
+    chats.push(call)
+    if (call.user === 'off') throw new LocalAiError('Ollama is not running.')
+    if (call.user === 'slow') await new Promise((done) => signal!.addEventListener('abort', () => { stopped++; done(0) }))
+    return { text: 'Boleh.', ms: 5, tokens_in: 1, tokens_out: 2, cut: false }
+  },
+}
+before(async () => { app = await startApp({ ai }) })
 after(() => app.close())
 
 const withKey = { authorization: `Bearer ${KEY}` }
@@ -64,4 +79,34 @@ test('runs can be filtered by prompt version', async () => {
   assert.equal((await page('GET', '/api/runs?prompt=reply%401')).body.runs.length, 1)
   assert.equal((await page('GET', '/api/runs?prompt=reply%402')).body.runs.length, 0)
   assert.equal((await page('GET', '/api/runs?prompt=reply')).status, 400)
+})
+
+test('playground', async () => {
+  const body = { model: 'm:4b', text: 'Kedai {{shop}} {"a":{}}', variables: { shop: 'Ali {{x}}' }, message: 'hai', temperature: 0.2, max_tokens: 50 }
+  assert.deepEqual((await page('GET', '/api/models')).body, ['m:4b'])
+  assert.deepEqual((await page('POST', '/api/playground', body)).body, { text: 'Boleh.', ms: 5, tokens_in: 1, tokens_out: 2, cut: false })
+  assert.deepEqual(chats, [{ model: 'm:4b', system: 'Kedai Ali {{x}} {"a":{}}', user: 'hai', temperature: 0.2, maxTokens: 50 }])
+  const { temperature: _t, max_tokens: _m, ...short } = body
+  await page('POST', '/api/playground', short)
+  assert.deepEqual([chats[1]!.temperature, chats[1]!.maxTokens], [0, 500])
+
+  const missing = await page('POST', '/api/playground', { ...body, text: '{{shop}} {{day}} {{toString}}' })
+  assert.deepEqual([missing.status, missing.body.error], [400, 'Give a value for day, toString.'])
+  for (const bad of [{ temperature: 3 }, { temperature: '0' }, { max_tokens: 0 }, { max_tokens: 2001 }, { message: '' }, { text: ' ' }, { model: '' }, { variables: { shop: 5 } }, { variables: null }]) {
+    assert.equal((await page('POST', '/api/playground', { ...body, ...bad })).status, 400, JSON.stringify(bad))
+  }
+  const off = await page('POST', '/api/playground', { ...body, message: 'off' })
+  assert.deepEqual([off.status, off.body.error], [503, 'Ollama is not running.'])
+  assert.equal((await send(app.port, 'POST', '/api/playground', {}, JSON.stringify(body))).status, 403)
+})
+
+test('leaving the playground stops the model', async () => {
+  const text = JSON.stringify({ model: 'm', text: 'x', variables: {}, message: 'slow' })
+  const req = request({ host: '127.0.0.1', port: app.port, method: 'POST', path: '/api/playground', headers: { origin: app.url, 'content-length': text.length } })
+  req.on('error', () => {})
+  req.end(text)
+  for (let i = 0; i < 200 && chats.at(-1)?.user !== 'slow'; i++) await sleep(10)
+  req.destroy()
+  for (let i = 0; i < 100 && !stopped; i++) await sleep(10)
+  assert.equal(stopped, 1)
 })

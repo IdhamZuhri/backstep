@@ -118,7 +118,7 @@ const MAX_WORDS = 1500
 
 /** Marks the words that differ. For very long texts, the whole differing part is marked. */
 export function diffWords(a: string, b: string): { left: DiffPart[]; right: DiffPart[] } {
-  const split = (text: string) => text.match(/\s+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu) ?? []
+  const split = (text: string) => text.match(/\s+|[\p{L}\p{N}_]+(?:['’-][\p{L}\p{N}_]+)*|[^\s\p{L}\p{N}_]/gu) ?? []
   const left = split(a)
   const right = split(b)
   let start = 0

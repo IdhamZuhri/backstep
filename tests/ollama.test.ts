@@ -17,6 +17,7 @@ before(async () => {
     if (req.url === '/api/tags') return void res.end('{"models":[{"name":"m:4b"},{"name":"plain:latest"}]}')
     if (req.url === '/api/ps') return void res.end('{"models":[{"name":"m:4b"}]}')
     const call = JSON.parse(body)
+    if (req.url === '/api/show') return void res.end(JSON.stringify({ capabilities: call.model === 'plain:latest' ? ['embedding'] : ['completion', 'tools'] }))
     asked.push(call)
     most = Math.max(most, ++working)
     res.once('close', () => working--)
@@ -25,7 +26,7 @@ before(async () => {
     await sleep(60)
     if (user === 'missing') return void res.writeHead(404).end('{"error":"model not found"}')
     const content = user === 'broken' ? '{"a":' : JSON.stringify({ said: user })
-    res.end(JSON.stringify({ message: { content }, prompt_eval_count: user === 'cut' ? 8192 : 50 }))
+    res.end(JSON.stringify({ message: { content }, prompt_eval_count: user === 'cut' ? 8192 : 50, eval_count: 7, done_reason: user === 'talks on' ? 'length' : 'stop' }))
   }).listen(0, '127.0.0.1')
   await new Promise((done) => server.once('listening', done))
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
@@ -79,4 +80,41 @@ test('the state says what is missing', async () => {
   assert.deepEqual(await ai({ model: () => 'plain' }).state(), { running: true, model: 'plain', hasModel: true, loaded: false, waiting: 0 })
   assert.equal((await ai({ model: () => 'other' }).state()).hasModel, false)
   assert.equal((await ai({ url: 'http://127.0.0.1:9' }).state()).running, false)
+})
+
+const chat = (user: string, over = {}) => ({ model: 'other:1b', system: 'Jawab pendek.', user, temperature: 0.5, maxTokens: 90, ...over })
+
+test('free answers use the chosen model and settings', async () => {
+  const { ms, ...reply } = await ai().chat(chat('hai'))
+  assert.deepEqual(reply, { text: '{"said":"hai"}', tokens_in: 50, tokens_out: 7, cut: false })
+  assert.ok(ms >= 50)
+  const [call] = asked
+  assert.deepEqual([call!.model, call!.format, call!.options, call!.messages], ['other:1b', undefined, { temperature: 0.5, num_ctx: 8192, num_predict: 90 }, [{ role: 'system', content: 'Jawab pendek.' }, { role: 'user', content: 'hai' }]])
+  assert.equal((await ai().chat(chat('talks on'))).cut, true)
+  assert.match(await failure(ai().chat(chat('missing'))), /ollama pull other:1b/)
+  assert.match(await failure(ai({ url: 'http://127.0.0.1:9' }).chat(chat('x'))), /Ollama is not running/)
+})
+
+test('only models that can write are offered', async () => {
+  assert.deepEqual(await ai().models(), ['m:4b'])
+  assert.match(await failure(ai({ url: 'http://127.0.0.1:9' }).models()), /Ollama is not running/)
+})
+
+test('judging and free answers share one queue, and leaving it takes no time', async () => {
+  const local = ai()
+  const stopFirst = new AbortController()
+  const first = failure(local.ask(request('hang'), stopFirst.signal))
+  const stop = new AbortController()
+  const second = failure(local.chat(chat('never sent'), stop.signal))
+  const third = local.chat(chat('tiga'))
+  await sleep(30)
+  const start = performance.now()
+  stop.abort()
+  assert.match(await second, /Stopped/)
+  assert.ok(performance.now() - start < 50)
+  assert.equal(asked.length, 1, 'the one in front continues')
+  stopFirst.abort()
+  await first
+  assert.equal((await third).text, '{"said":"tiga"}')
+  assert.deepEqual(asked.map((a) => a.messages[1]!.content), ['hang', 'tiga'])
 })

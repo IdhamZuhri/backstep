@@ -342,7 +342,6 @@ An independent review found no critical problems. Ten findings were fixed. These
 - An empty answer passes a check that only forbids words.
 - Saving a check in the form turns numbers in "With these values" into text, which counts as a new version of the check.
 - An import that is refused can leave its checks behind.
-- Stop can take up to two minutes when the local AI is busy with another check.
 - A stopped comparison says that unfinished examples were "added, removed or changed".
 - The private-data check is slow on very long text made to look like a login token.
 - MyKad numbers written with spaces are not found.

@@ -1,19 +1,21 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after, before, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
-import type { LocalAi } from '../server/local-ai/ollama.ts'
+import { createLocalAi, type LocalAi } from '../server/local-ai/ollama.ts'
 import { markStopped } from '../server/runner/experiment.ts'
 import type { ExperimentDetail } from '../server/types.ts'
 import { KEY, send, startApp } from './helpers.ts'
 
 let app: Awaited<ReturnType<typeof startApp>>
 const folder = mkdtempSync(join(tmpdir(), 'clearun experiment '))
-const ai: LocalAi = { ask: async () => ({ reason: 'ok', verdict: 'pass' }) as never, state: async () => ({ running: true, model: 'm', hasModel: true, loaded: true, waiting: 0 }) }
+const ai: LocalAi = { chat: async () => assert.fail('not used'), models: async () => [], ask: async () => ({ reason: 'ok', verdict: 'pass' }) as never, state: async () => ({ running: true, model: 'm', hasModel: true, loaded: true, waiting: 0 }) }
 before(async () => {
   app = await startApp({ ai, traceWaitMs: 500 })
   // Without the kit.
@@ -105,6 +107,37 @@ test('stopping ends the running program and keeps what is finished', async () =>
   const e = await finished(id)
   assert.ok(performance.now() - before < 2000)
   assert.deepEqual([e.status, ...e.items.map((i) => [i.input, i.status, i.verdict])], ['stopped', ['satu', 'done', 'pass'], ['hang', 'stopped', null], ['dua', 'stopped', null]])
+})
+
+test('stopping takes no time while the local AI is busy with something else', async (t) => {
+  const model = createServer((req, res) => void (req.url === '/api/chat' || res.end('{"models":[]}'))).listen(0, '127.0.0.1') // never writes an answer
+  await new Promise((done) => model.once('listening', done))
+  const busy = createLocalAi({ url: `http://127.0.0.1:${(model.address() as AddressInfo).port}`, model: () => 'm' })
+  const other = await startApp({ ai: busy, traceWaitMs: 100 })
+  const leave = new AbortController()
+  const someone = busy.ask({ system: 's', user: 'u', schema: {} }, leave.signal).catch(() => {})
+  t.after(async () => {
+    leave.abort()
+    await someone
+    await other.close()
+    model.closeAllConnections()
+    model.close()
+  })
+  const page = async (method: string, path: string, body?: unknown) => {
+    const reply = await send(other.port, method, path, { origin: other.url }, body === undefined ? undefined : JSON.stringify(body))
+    assert.equal(reply.status, 200, reply.text)
+    return JSON.parse(reply.text)
+  }
+  await page('PUT', '/api/targets/busy', { kind: 'command', command: 'node plain.mjs', folder })
+  const set = await page('PUT', '/api/test-sets', { name: 'busy', agent: 'busy', examples: [{ input: 'satu', checks: [{ kind: 'relevant', config: {} }] }] })
+  const { id } = await page('POST', '/api/experiments', { set_id: set.id, version: '1', repeats: 1 })
+  for (let i = 0; i < 200 && (await busy.state()).waiting < 2; i++) await sleep(25)
+  assert.equal((await busy.state()).waiting, 2, 'the judge waits for its turn')
+  const before = performance.now()
+  await page('POST', `/api/experiments/${id}/stop`, {})
+  for (let i = 0; i < 100 && (await page('GET', `/api/experiments/${id}`)).status !== 'stopped'; i++) await sleep(25)
+  assert.equal((await page('GET', `/api/experiments/${id}`)).status, 'stopped')
+  assert.ok(performance.now() - before < 1500)
 })
 
 test('experiments of the same agent wait for each other', async () => {

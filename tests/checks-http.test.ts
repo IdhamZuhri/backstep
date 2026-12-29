@@ -10,6 +10,7 @@ import { KEY, send, startApp } from './helpers.ts'
 let app: Awaited<ReturnType<typeof startApp>>
 let verdicts: (string | Error)[] = []
 const ai: LocalAi = {
+  chat: async () => assert.fail('not used'), models: async () => [],
   ask: async () => {
     await sleep(5)
     const next = verdicts.shift() ?? 'pass'

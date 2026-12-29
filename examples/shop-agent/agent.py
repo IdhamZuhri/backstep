@@ -18,7 +18,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "kits" / "python"))
-from clearun import serve, step, trace  # noqa: E402
+from clearun import prompt, serve, step, trace  # noqa: E402
 
 DATA = json.loads((HERE / "script.json").read_text(encoding="utf-8"))
 OLLAMA = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
@@ -102,7 +102,9 @@ def write_reply(question, kind, order, policy):
         values = {**(order or {}), "days": (order or {}).get("days_since_delivery"), "policy": policy}
         if malay and order:
             values["status"] = DATA["status_ms"].get(order.get("status"))
-        s.output = re.sub(r"\{(\w+)\}", lambda m: str(values[m[1]]), DATA["replies_ms" if malay else "replies"][kind])
+        answer = re.sub(r"\{(\w+)\}", lambda m: str(values[m[1]]), DATA["replies_ms" if malay else "replies"][kind])
+        # Without a model, this prompt is the shape of the reply. Change it in Clearun and the next answer changes too.
+        s.output = prompt("shop-support-reply", default="{{answer}}", variables={"answer": answer})
         return s.output
 
 
@@ -134,7 +136,7 @@ def chat(messages):
 
 def with_ollama(question):
     messages = [
-        {"role": "system", "content": "You are a shop support agent. Use the tools to check facts. Answer in one or two short sentences."},
+        {"role": "system", "content": prompt("shop-support", default="You are a shop support agent. Use the tools to check facts. Answer in one or two short sentences.")},
         {"role": "user", "content": question},
     ]
     calls = 0

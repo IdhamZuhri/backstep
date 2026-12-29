@@ -1,0 +1,21 @@
+{
+  "prompts": [
+    {
+      "name": "shop-support",
+      "live": 1,
+      "versions": [
+        { "note": "For the real model (--ollama)", "text": "You are a shop support agent. Use the tools to check facts. Answer in one or two short sentences." },
+        { "note": "Always answer in Malay", "text": "You are a shop support agent. Use the tools to check facts. Answer in one or two short sentences.\nAlways write your answer in Malay (Bahasa Melayu), even when the question is in English." }
+      ]
+    },
+    {
+      "name": "shop-support-reply",
+      "live": 1,
+      "versions": [
+        { "note": "For the sample without a model", "text": "{{answer}}" },
+        { "note": "A friendly last line", "text": "{{answer}}\n\nAnything else? / Ada apa-apa lagi?" },
+        { "note": "A mistake: the answer is missing", "text": "Thank you for your question. / Terima kasih atas pertanyaan anda." }
+      ]
+    }
+  ]
+}

@@ -98,7 +98,7 @@ function routes(deps: AppDeps, ai: LocalAi, runner: Runner): Route[] {
 
   return [
     ...evalRoutes({ db, ai, runner }),
-    ...promptRoutes({ db }),
+    ...promptRoutes({ db, ai }),
     { method: 'GET', path: /^\/api\/health$/, handle: () => ({ ok: true, version: packageInfo.version }) },
     {
       method: 'POST', path: /^\/api\/ingest$/, needsKey: true,

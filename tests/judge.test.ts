@@ -19,6 +19,7 @@ function setup(steps: Partial<StepIn>[] = [{ name: 'policy', type: 'search', inp
 function fake(...answers: (object | Error)[]) {
   const asked: AiRequest[] = []
   const ai: LocalAi = {
+    chat: async () => assert.fail('not used'), models: async () => [],
     ask: async (request) => {
       asked.push(request)
       const next = answers.shift()!
