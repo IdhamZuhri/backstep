@@ -316,7 +316,7 @@ The sample uses two prompts, both with their present text as the default, so it 
 
 ## After the final review (2026-12-29)
 
-An independent review found no critical problems. Seven findings were fixed. These smaller ones are known and still open:
+An independent review found no critical problems. Eight findings were fixed. These smaller ones are known and still open:
 
 - If the address of Clearun is changed with `configure()` while a prompt is being fetched, the new address can get the old one's text.
 - If a copy of a prompt cannot be saved, it is not tried again until the text changes or the agent restarts.
