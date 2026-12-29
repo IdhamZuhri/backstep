@@ -1,16 +1,17 @@
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { describeCheck } from '../../../server/checks/describe.ts'
 import { kinds, type Check, type CheckRule } from '../../../server/checks/types.ts'
-import type { AgentInfo, Example, ExperimentSummary, Target, TestSet as TestSetData } from '../../../server/types.ts'
+import type { AgentInfo, Example, ExperimentSummary, PromptSummary, Target, TestSet as TestSetData } from '../../../server/types.ts'
 import { change, get, useData, withQuery } from '../api.ts'
 import { draftOf, RuleFields, ruleOf, useTools } from '../evals/CheckForm.tsx'
 import { fromText, toText } from '../evals/fields.ts'
 import { aiProblem, ChooseChecks, TargetForm, useAi } from '../evals/shared.tsx'
 import { ago, plural, rate } from '../format.ts'
-import { go, Link } from '../router.tsx'
+import { go, Link, setQuery, useAddress } from '../router.tsx'
 import { brief } from '../run/layout.ts'
 import { Confirm, LongField, TextField, useAction } from '../ui/form.tsx'
 import { Notice, Select, usePageTitle } from '../ui/parts.tsx'
+import { promptOptions } from '../prompts/parts.tsx'
 import { versionName } from './Tests.tsx'
 
 type Draft = Omit<Example, 'id'> & { id?: string }
@@ -68,6 +69,9 @@ function RunTests({ set, checks, versions, onCancel }: { set: TestSetData; check
   const problem = aiProblem(useAi().data)
   const [changing, setChanging] = useState(false)
   const [version, setVersion] = useState('')
+  const { query } = useAddress()
+  const [prompt, setPrompt] = useState(query.get('prompt') ?? '')
+  const { data: prompts } = useData<PromptSummary[]>('prompts', () => '/api/prompts', 0)
   const [note, setNote] = useState('')
   const [repeats, setRepeats] = useState('3')
   const [parallel, setParallel] = useState('1')
@@ -87,7 +91,7 @@ function RunTests({ set, checks, versions, onCancel }: { set: TestSetData; check
   const start = (event: FormEvent) => {
     event.preventDefault()
     void run(async () => {
-      const body = { set_id: set.id, version, note, repeats: Number(repeats), parallel: Number(parallel), timeout_s: Number(timeout) }
+      const body = { set_id: set.id, version, prompt: prompt || null, note, repeats: Number(repeats), parallel: Number(parallel), timeout_s: Number(timeout) }
       go(`/experiments/${(await change<{ id: string }>('POST', '/api/experiments', body)).id}`)
     })
   }
@@ -98,6 +102,7 @@ function RunTests({ set, checks, versions, onCancel }: { set: TestSetData; check
       <p className="muted">Asks {set.agent} with <code>{target.data.kind === 'address' ? target.data.url : target.data.command}</code> <button type="button" className="button small" onClick={() => setChanging(true)}>Change</button></p>
       <div className="fields-row">
         <TextField label="Version of your agent" value={version} onChange={setVersion} suggestions={versions} placeholder="1.1" />
+        {(prompt || (prompts && prompts.length > 0)) && <Select label="Prompt version" value={prompt} onChange={setPrompt} options={[['', 'Whatever is live'], ...promptOptions(prompts ?? [], [prompt])]} />}
         <TextField label="What did you change? (optional)" value={note} onChange={setNote} />
       </div>
       <div className="fields-row">
@@ -121,7 +126,8 @@ export function TestSet({ id, agents, missing }: { id: string; agents: AgentInfo
   const { data: checks } = useData<Check[]>('checks', () => '/api/checks')
   const { data: experiments } = useData<ExperimentSummary[]>(`experiments ${id}`, () => withQuery('/api/experiments', { set_id: id }))
   const tools = useTools(set?.agent)
-  const [open, setOpen] = useState<string | null>(null) // an example id, 'new', 'run' or 'name'
+  const { query } = useAddress()
+  const [open, setOpen] = useState<string | null>(query.has('prompt') ? 'run' : null) // an example id, 'new', 'run' or 'name'
   const [name, setName] = useState('')
   const [ticked, setTicked] = useState<string[] | null>(null)
   const saving = useRef<Promise<unknown>>(Promise.resolve())
@@ -173,7 +179,7 @@ export function TestSet({ id, agents, missing }: { id: string; agents: AgentInfo
         </div>
       </header>
       {result}
-      {open === 'run' && <RunTests set={set} checks={checks} versions={versions} onCancel={() => setOpen(null)} />}
+      {open === 'run' && <RunTests set={set} checks={checks} versions={versions} onCancel={() => { setOpen(null); setQuery({ prompt: undefined }) }} />}
 
       {experiments && experiments.length > 0 && (
         <section className="card">

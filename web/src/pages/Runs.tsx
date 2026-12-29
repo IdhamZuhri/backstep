@@ -11,7 +11,7 @@ import { DEFAULT_RANGE, ranges, rangeStart } from '../ui/range.ts'
 
 interface Page { runs: RunSummary[]; next: string | null }
 
-const filterNames = ['q', 'status', 'source', 'checks', 'version', 'tag', 'conversation', 'min_s', 'min_cost'] as const
+const filterNames = ['q', 'status', 'source', 'checks', 'version', 'prompt', 'tag', 'conversation', 'min_s', 'min_cost'] as const
 const sources = [['live', 'Real use'], ['test', 'Tests'], ['all', 'Real use and tests']] as const
 const sorts = [['newest', 'Newest first'], ['slowest', 'Slowest first'], ['costliest', 'Most expensive first']] as const
 
@@ -48,7 +48,7 @@ export function Runs({ agents }: { agents: AgentInfo[] | undefined }) {
   const key = JSON.stringify([value('agent'), range, sort, ...filterNames.map(value)])
 
   const path = (cursor?: string) => withQuery('/api/runs', {
-    agent: value('agent'), q: value('q'), status: value('status'), version: value('version'), tag: value('tag'), conversation: value('conversation'),
+    agent: value('agent'), q: value('q'), status: value('status'), version: value('version'), prompt: value('prompt'), tag: value('tag'), conversation: value('conversation'),
     min_ms: value('min_s') && Number(value('min_s')) * 1000, min_cost: value('min_cost'), sort, cursor, from_us: rangeStart(range),
     source: value('source') === 'all' ? undefined : value('source') ?? 'live', failed_check: value('checks') && 'any',
   })
@@ -149,6 +149,7 @@ export function Runs({ agents }: { agents: AgentInfo[] | undefined }) {
             <summary>More filters</summary>
             <div className="toolbar">
               <FilterBox name="version" label="Version" />
+              <FilterBox name="prompt" label="Prompt version" placeholder="support@3" />
               <FilterBox name="tag" label="Tag" />
               <FilterBox name="conversation" label="Conversation" />
               <FilterBox name="min_s" label="At least (seconds)" type="number" />

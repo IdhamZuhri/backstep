@@ -7,6 +7,7 @@ import { go, Link, setQuery, useAddress } from '../router.tsx'
 import { brief } from '../run/layout.ts'
 import { Confirm, useAction } from '../ui/form.tsx'
 import { Notice, Select, Tabs, usePageTitle } from '../ui/parts.tsx'
+import { PromptLink } from '../prompts/parts.tsx'
 import { setPath, versionName } from './Tests.tsx'
 
 type Side = ComparedExample['after']
@@ -105,6 +106,18 @@ function Rows({ e }: { e: ExperimentDetail }) {
   )
 }
 
+function PromptsUsed({ e }: { e: ExperimentDetail }) {
+  const names = e.prompts_used.map(({ ref }) => ref.split('@')[0]!)
+  const mixed = [...new Set(names.filter((name, i) => names.indexOf(name) !== i))]
+  return (
+    <>
+      {e.prompts_used.length > 0 && <p className="muted">Prompts used: {e.prompts_used.map(({ ref, runs }, i) => <span key={ref}>{i > 0 && ', '}<PromptLink of={ref} /> in {plural(runs, 'answer')}</span>)}.</p>}
+      {e.prompt_missed > 0 && <Notice kind="error">{plural(e.prompt_missed, 'answer')} came without {e.prompt}, so this result says little about that version. Your code must call <code>prompt("{e.prompt!.split('@')[0]}")</code> inside the traced function.</Notice>}
+      {mixed.length > 0 && <Notice>More than one version of {mixed.join(' and ')} was used, because the live version changed during this test. Run it again for a clear result.</Notice>}
+    </>
+  )
+}
+
 export function Experiment({ id, missing }: { id: string; missing: ReactNode }) {
   const { query } = useAddress()
   const before = query.get('before') ?? ''
@@ -137,6 +150,7 @@ export function Experiment({ id, missing }: { id: string; missing: ReactNode }) 
         </div>
       </header>
       <p className="muted">{states[e.status]}. {fullTime(e.started_us)}. Each question asked {plural(e.repeats, 'time')}.{e.note && ` ${e.note}`}</p>
+      <PromptsUsed e={e} />
       {action.result}
       {open && <Progress e={e} />}
       {e.status === 'stopped' && <Notice>This test was stopped after {e.items.filter((i) => i.status === 'done').length} of {plural(e.total, 'answer')}.</Notice>}

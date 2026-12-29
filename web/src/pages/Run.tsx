@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Rating, ResultRow, RunRow, StepNode } from '../../../server/types.ts'
 import { useData, withQuery } from '../api.ts'
+import { PromptLink } from '../prompts/parts.tsx'
 import { ChecksPanel } from '../evals/ChecksPanel.tsx'
 import { RatingForm } from '../evals/Rating.tsx'
 import { between, cost, count, duration, fullTime } from '../format.ts'
@@ -120,7 +121,7 @@ export function Run({ id, missing }: { id: string; missing: ReactNode }) {
           <dl className="facts">
             <Fact name="Agent">{run.agent}</Fact>
             <Fact name="Version">{run.version ?? '-'}</Fact>
-            {run.prompt_version && <Fact name="Prompt">{run.prompt_version}</Fact>}
+            {run.prompt_version && <Fact name="Prompt">{run.prompt_version.split(', ').map((part, i) => <span key={part}>{i > 0 && ', '}<PromptLink of={part} /></span>)}</Fact>}
             {run.conversation_id && <Fact name="Conversation"><Link to={withQuery(`/conversations/${encodeURIComponent(run.conversation_id)}`, { agent: run.agent })}>See all messages</Link></Fact>}
             <Fact name="Tokens">{tokens(run)}</Fact>
             <Fact name="Cost">{cost(run.cost)}</Fact>

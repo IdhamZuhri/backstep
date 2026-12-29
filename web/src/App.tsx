@@ -6,6 +6,9 @@ import { Compare } from './pages/Compare.tsx'
 import { Conversation } from './pages/Conversation.tsx'
 import { Experiment } from './pages/Experiment.tsx'
 import { Overview } from './pages/Overview.tsx'
+import { Playground } from './pages/Playground.tsx'
+import { Prompt } from './pages/Prompt.tsx'
+import { Prompts } from './pages/Prompts.tsx'
 import { Review } from './pages/Review.tsx'
 import { Run } from './pages/Run.tsx'
 import { Runs } from './pages/Runs.tsx'
@@ -41,12 +44,15 @@ function Page({ path, agents }: { path: string; agents: AgentInfo[] | undefined 
   if (path === '/tests/review') return <Review />
   if (section === 'tests' && id === 'sets' && rest.length === 1) return <TestSet key={rest[0]} id={rest[0]!} agents={agents} missing={<NotFound />} />
   if (section === 'experiments' && id && !rest.length) return <Experiment key={id} id={id} missing={<NotFound />} />
+  if (path === '/prompts') return <Prompts />
+  if (path === '/playground') return <Playground />
+  if (section === 'prompts' && id && !rest.length) return <Prompt key={id} name={id} missing={<NotFound />} />
   if (path === '/settings') return <Settings agents={agents} />
   if (path === '/compare') return <Compare missing={<NotFound />} />
   return <NotFound />
 }
 
-const menu = [['/', 'Overview', 'overview'], ['/runs', 'Runs', 'runs'], ['/tests', 'Tests', 'tests'], ['/settings', 'Settings', 'settings']] as const
+const menu = [['/', 'Overview', 'overview'], ['/runs', 'Runs', 'runs'], ['/tests', 'Tests', 'tests'], ['/prompts', 'Prompts', 'prompts'], ['/settings', 'Settings', 'settings']] as const
 
 export function App() {
   const { path, query } = useAddress()
@@ -74,7 +80,7 @@ export function App() {
         <ul>
           {menu.map(([to, name, icon]) => (
             <li key={to}>
-              <Link to={withQuery(to, listPage && (to === '/' || to === '/runs') ? keep : {})} aria-current={(to === '/' ? path === '/' : path.startsWith(to) || (to === '/runs' && /^\/(compare|conversations)/.test(path)) || (to === '/tests' && path.startsWith('/experiments'))) ? 'page' : undefined}><Icon name={icon} size={18} />{name}</Link>
+              <Link to={withQuery(to, listPage && (to === '/' || to === '/runs') ? keep : {})} aria-current={(to === '/' ? path === '/' : path.startsWith(to) || (to === '/runs' && /^\/(compare|conversations)/.test(path)) || (to === '/tests' && path.startsWith('/experiments')) || (to === '/prompts' && path === '/playground')) ? 'page' : undefined}><Icon name={icon} size={18} />{name}</Link>
             </li>
           ))}
         </ul>

@@ -21,14 +21,15 @@ const subscribe = (listener: () => void) => {
 }
 export const useOffline = () => useSyncExternalStore(subscribe, () => offline)
 
-async function request(method: string, path: string, body?: unknown): Promise<string> {
+async function request(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<string> {
   let reply: Response
   try {
     reply = await fetch(path, {
-      method,
+      method, signal: signal ?? null,
       ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: typeof body === 'string' ? body : JSON.stringify(body) }),
     })
   } catch {
+    if (signal?.aborted) throw new ApiError(0, 'Stopped.')
     setOffline(true)
     throw new ApiError(0, 'Clearun is not running. Start it with npm start.')
   }
@@ -45,7 +46,7 @@ async function request(method: string, path: string, body?: unknown): Promise<st
 }
 
 export const get = async <T>(path: string) => JSON.parse(await request('GET', path)) as T
-export const change = async <T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body: unknown) => JSON.parse(await request(method, path, body)) as T
+export const change = async <T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body: unknown, signal?: AbortSignal) => JSON.parse(await request(method, path, body, signal)) as T
 
 /** Saves the reply as a file on the reader's computer. */
 export async function download(path: string, body: unknown, name: string): Promise<void> {
