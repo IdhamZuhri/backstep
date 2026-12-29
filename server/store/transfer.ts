@@ -34,6 +34,9 @@ export function importRuns(db: DatabaseSync, body: unknown): { runs: number; rej
   return { runs: batch.runs.length, rejected }
 }
 
+/** Runs of an experiment are kept with it, however old they are. */
+export const OLD_RUNS = 'start_us < ? and id not in (select run_id from experiment_items)'
+
 export function deleteRuns(db: DatabaseSync, body: unknown): number {
   const { ids, before_us: before } = (body ?? {}) as { ids?: unknown; before_us?: unknown }
   const byIds = Array.isArray(ids) && ids.length > 0 && ids.every((id) => typeof id === 'string')
@@ -42,9 +45,10 @@ export function deleteRuns(db: DatabaseSync, body: unknown): number {
 
   const [condition, value]: [string, SQLInputValue] = byIds
     ? ['id in (select value from json_each(?))', JSON.stringify(ids)]
-    : ['start_us < ?', before as number]
+    : [OLD_RUNS, before as number]
   return transaction(db, () => {
     db.prepare(`delete from step_search where rowid in (select num from steps where run_id in (select id from runs where ${condition}))`).run(value)
+    for (const table of ['results', 'ratings']) db.prepare(`delete from ${table} where run_id in (select id from runs where ${condition})`).run(value)
     db.prepare(`delete from steps where run_id in (select id from runs where ${condition})`).run(value)
     db.prepare(`delete from search where rowid in (select num from runs where ${condition})`).run(value)
     return Number(db.prepare(`delete from runs where ${condition}`).run(value).changes)

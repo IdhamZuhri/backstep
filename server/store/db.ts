@@ -47,6 +47,37 @@ export const migrations = [
   select num, replace(replace(replace(coalesce(input, '') || ' ' || coalesce(output, ''), '\\n', ' '), '\\r', ' '), '\\t', ' ') || ' ' || coalesce(error, '')
   from steps where coalesce(input, output, error) is not null;
   `,
+  // Evals. experiment_items and results keep copies, so later changes to an example or check do not alter history.
+  `
+  create table checks(id text primary key, version integer not null, name text not null, archived integer not null default 0, created_us integer not null);
+  create table check_versions(check_id text not null, version integer not null, kind text not null, config text not null, primary key(check_id, version));
+  create table test_sets(id text primary key, name text not null, agent text not null, check_ids text not null, updated_us integer not null);
+  create table examples(
+    id text primary key, set_id text not null, position integer not null, input text not null, expected text,
+    tags text not null default '[]', checks text not null default '[]'
+  );
+  create index examples_set on examples(set_id, position);
+  create table targets(agent text primary key, kind text not null, value text not null, folder text not null default '');
+  create table experiments(
+    id text primary key, set_id text not null, set_name text not null, agent text not null, version text, note text not null default '',
+    status text not null, repeats integer not null, parallel integer not null, timeout_s integer not null,
+    started_us integer not null, ended_us integer, total integer not null
+  );
+  create index experiments_set on experiments(set_id, started_us desc);
+  create table experiment_items(
+    experiment_id text not null, example_id text not null, repeat integer not null, position integer not null,
+    input text not null, expected text, checks text not null, run_id text not null, status text not null, error text,
+    outcomes text not null default '[]', ms integer, tokens integer, cost real, primary key(experiment_id, example_id, repeat)
+  );
+  create index items_run on experiment_items(run_id);
+  create table results(
+    run_id text not null, check_id text not null, check_version integer not null, check_name text not null, kind text not null,
+    verdict text not null, reason text not null, score real, judged_by text not null, agree integer, created_us integer not null,
+    primary key(run_id, check_id)
+  );
+  create index results_check on results(check_id, verdict);
+  create table ratings(run_id text primary key, thumb text, note text not null, corrected text not null, updated_us integer not null);
+  `,
 ]
 
 export function transaction<T>(db: DatabaseSync, work: () => T): T {

@@ -1,3 +1,5 @@
+import type { CheckKind, CheckRule, Outcome } from './checks/types.ts'
+
 export type StepType = 'agent' | 'model' | 'tool' | 'search' | 'other'
 export type Status = 'running' | 'ok' | 'error'
 export type Source = 'live' | 'test' | 'attack'
@@ -135,4 +137,51 @@ export interface Price {
   model: string
   input_per_million: number
   output_per_million: number
+}
+
+// --- Evals ---
+
+export interface ResultRow extends Outcome {
+  run_id: string
+  check_id: string
+  check_version: number
+  /** The name at the time of judging. */
+  check_name: string
+  kind: CheckKind
+  /** Whether you agree with the verdict. */
+  agree: boolean | null
+  created_us: number
+}
+
+export interface Example {
+  id: string
+  input: unknown
+  expected: unknown
+  tags: string[]
+  /** Checks for this example only, besides those of the test set. */
+  checks: CheckRule[]
+}
+
+export interface TestSet {
+  id: string
+  name: string
+  agent: string
+  check_ids: string[]
+  examples: Example[]
+}
+
+export interface TestSetSummary {
+  id: string
+  name: string
+  agent: string
+  example_count: number
+  updated_us: number
+}
+
+export interface Rating {
+  run_id: string
+  thumb: 'up' | 'down' | null
+  note: string
+  corrected: string
+  updated_us: number
 }

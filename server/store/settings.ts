@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { InputError } from '../ingest/native.ts'
 import type { Price } from '../types.ts'
 import { transaction } from './db.ts'
-import { deleteRuns } from './transfer.ts'
+import { deleteRuns, OLD_RUNS } from './transfer.ts'
 import { fillCosts } from './write.ts'
 
 export const readPrices = (db: DatabaseSync): Price[] =>
@@ -46,7 +46,7 @@ export function saveKeepDays(db: DatabaseSync, days: unknown): void {
 const daysAgo = (days: number) => (Date.now() - days * DAY_MS) * 1000
 
 export const countOldRuns = (db: DatabaseSync, days: number) =>
-  (db.prepare('select count(*) as n from runs where start_us < ?').get(daysAgo(days)) as { n: number }).n
+  (db.prepare(`select count(*) as n from runs where ${OLD_RUNS}`).get(daysAgo(days)) as { n: number }).n
 
 /** Deletes runs that are older than the chosen number of days. Does nothing if automatic deletion is off. */
 export function deleteOldRuns(db: DatabaseSync): number {

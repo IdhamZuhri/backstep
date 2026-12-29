@@ -94,11 +94,11 @@ exportTestSet(db, id): { format: 'clearun-tests/1'; set; checks }   importTestSe
 ```
 Tables: `checks`, `check_versions`, `test_sets`, `examples`, `targets`, `experiments`, `experiment_items`, `results`, `ratings`. `experiment_items` stores a copy of the example's input, expected answer and checks.
 
-- [ ] **Step 1: Write failing tests:** a check edited from version 1 to 2 leaves results of version 1 readable with their old name and version; renaming keeps the version; a test set survives export and import with the same examples and checks, and an import containing `targets` or `command` stores neither; deleting a run deletes its results and rating; automatic deletion of old runs keeps runs that belong to an experiment, and deleting the experiment releases them; a version 3 database with data opens after the upgrade.
-- [ ] **Step 2:** `node --test tests/evals-store.test.ts` - Expected: FAIL, module not found.
-- [ ] **Step 3: Implement the migration and functions above.**
-- [ ] **Step 4:** `npm test` - Expected: PASS.
-- [ ] **Step 5: Commit** `feat: store checks, test sets, results and ratings`.
+- [x] **Step 1: Write failing tests:** a check edited from version 1 to 2 leaves results of version 1 readable with their old name and version; renaming keeps the version; a test set survives export and import with the same examples and checks, and an import containing `targets` or `command` stores neither; deleting a run deletes its results and rating; automatic deletion of old runs keeps runs that belong to an experiment, and deleting the experiment releases them; a version 3 database with data opens after the upgrade.
+- [x] **Step 2:** `node --test tests/evals-store.test.ts` - Expected: FAIL, module not found.
+- [x] **Step 3: Implement the migration and functions above.**
+- [x] **Step 4:** `npm test` - Expected: PASS.
+- [x] **Step 5: Commit** `feat: store checks, test sets, results and ratings`.
 
 ### Task 2: Rule checks
 
