@@ -129,11 +129,14 @@ export function saveBatch(db: DatabaseSync, batch: RunBatch, nowUs = Date.now() 
       }
       sql('update runs set start_us = min(start_us, ?) where id = ? and placeholder = 1').run(step.start_us, step.run_id)
 
-      const old = sql('select * from steps where run_id = ? and id = ?').get(step.run_id, step.id) as Row | undefined
+      const old = sql(`select ${stepColumns.join(', ')} from steps where run_id = ? and id = ?`).get(step.run_id, step.id) as Row | undefined
       const row = merge(old, stepRow(step))
       row.attributes ??= '{}'
       row.cost ??= estimateCost(row, sql('select * from prices where model = ? collate nocase'))
-      sql(upsert('steps', stepColumns, 'run_id, id')).run(row)
+      const { num } = sql(`${upsert('steps', stepColumns, 'run_id, id')} returning num`).get(row) as { num: number }
+      if (old) sql('delete from step_search where rowid = ?').run(num)
+      const text = [searchable(row.input), searchable(row.output), row.error].filter(Boolean).join('\n')
+      if (text) sql('insert into step_search(rowid, body) values(?, ?)').run(num, text)
     }
 
     for (const id of touched) {
@@ -152,16 +155,32 @@ function estimateCost(step: Row, findPrice: StatementSync): number | null {
   return spent / 1_000_000
 }
 
+/** JSON escapes would hide words that follow a line break, so search the plain text. */
+function searchable(json: SQLInputValue | undefined): string {
+  if (typeof json !== 'string') return ''
+  const value: unknown = JSON.parse(json)
+  return typeof value === 'string' ? value : json.replaceAll(/\\[nrt]/g, ' ')
+}
+
+/** Works out blank costs for models that have a price now. Known costs never change. Returns how many runs were updated. */
+export function fillCosts(db: DatabaseSync): number {
+  const changed = db.prepare(`
+    update steps set cost = (
+      select (coalesce(tokens_in, 0) * input_per_million + coalesce(tokens_out, 0) * output_per_million) / 1000000
+      from prices where prices.model = steps.model collate nocase)
+    where cost is null and (tokens_in is not null or tokens_out is not null)
+      and exists(select 1 from prices where prices.model = steps.model collate nocase)
+    returning run_id`).all()
+  const ids = new Set(changed.map((row) => row.run_id as string))
+  const update = db.prepare(totals)
+  for (const id of ids) update.run({ id })
+  return ids.size
+}
+
 function indexRun(id: string, sql: (text: string) => StatementSync): void {
   const run = sql('select num, name, input, output, error from runs where id = ?').get(id) as Row
   const names = sql('select distinct name from steps where run_id = ?').all(id).map((row) => row.name)
-  // JSON escapes would hide words that follow a line break, so search the plain text.
-  const plain = (json: SQLInputValue | undefined) => {
-    if (typeof json !== 'string') return ''
-    const value: unknown = JSON.parse(json)
-    return typeof value === 'string' ? value : json.replaceAll(/\\[nrt]/g, ' ')
-  }
-  const body = [run.name, plain(run.input), plain(run.output), run.error, ...names].filter(Boolean).join('\n')
+  const body = [run.name, searchable(run.input), searchable(run.output), run.error, ...names].filter(Boolean).join('\n')
   sql('delete from search where rowid = ?').run(run.num!)
   sql('insert into search(rowid, run_id, body) values(?, ?, ?)').run(run.num!, id, body)
 }

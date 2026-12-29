@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 
 /** Each entry upgrades the database by one version. Never edit an entry that has been released; add a new one. */
-const migrations = [
+export const migrations = [
   `
   create table runs(
     num integer primary key, id text not null unique, agent text not null, version text, conversation_id text, name text not null,
@@ -27,6 +27,26 @@ const migrations = [
   create virtual table search using fts5(run_id unindexed, body);
   `,
   'create table settings(name text primary key, value text not null)',
+  // Steps get a fixed number, so their text can be searched. step_search.rowid is steps.num, and it keeps no copy of the text.
+  `
+  create table numbered(
+    num integer primary key, id text not null, run_id text not null, parent_id text, name text not null, type text not null,
+    status text not null, start_us integer not null, end_us integer, input text, output text, error text,
+    model text, provider text, tokens_in integer, tokens_out integer, cost real,
+    attributes text not null default '{}', truncated integer not null default 0,
+    unique(run_id, id)
+  );
+  insert into numbered(id, run_id, parent_id, name, type, status, start_us, end_us, input, output, error, model, provider, tokens_in,
+    tokens_out, cost, attributes, truncated)
+  select id, run_id, parent_id, name, type, status, start_us, end_us, input, output, error, model, provider, tokens_in,
+    tokens_out, cost, attributes, truncated from steps;
+  drop table steps;
+  alter table numbered rename to steps;
+  create virtual table step_search using fts5(body, content='', contentless_delete=1);
+  insert into step_search(rowid, body)
+  select num, replace(replace(replace(coalesce(input, '') || ' ' || coalesce(output, ''), '\\n', ' '), '\\r', ' '), '\\t', ' ') || ' ' || coalesce(error, '')
+  from steps where coalesce(input, output, error) is not null;
+  `,
 ]
 
 export function transaction<T>(db: DatabaseSync, work: () => T): T {

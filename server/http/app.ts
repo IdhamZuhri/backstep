@@ -171,6 +171,15 @@ function routes(deps: AppDeps): Route[] {
         return exportRuns(db, (text(query, 'ids') ?? '').split(','))
       },
     },
+    {
+      // The same as above for any number of runs, because an address can hold only a few hundred ids.
+      method: 'POST', path: /^\/api\/export$/,
+      handle: async ({ req }) => {
+        const { ids } = ((await readJson(req)) ?? {}) as { ids?: unknown }
+        if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) throw new HttpError(400, 'Send a list named ids.')
+        return exportRuns(db, ids)
+      },
+    },
     { method: 'POST', path: /^\/api\/import$/, changes: true, handle: async ({ req }) => importRuns(db, await readJson(req, MAX_IMPORT)) },
     {
       method: 'GET', path: /^\/api\/settings$/,
@@ -182,10 +191,10 @@ function routes(deps: AppDeps): Route[] {
         const body = (await readJson(req) ?? {}) as { prices?: unknown; keep_days?: unknown }
         if (body.prices === undefined && body.keep_days === undefined) throw new HttpError(400, 'Send prices or keep_days.')
         if (body.keep_days !== undefined && body.keep_days !== null) checkDays(body.keep_days)
-        if (body.prices !== undefined) savePrices(db, body)
-        if (body.keep_days === undefined) return { ...settings(), deleted: 0 }
+        const filled = body.prices === undefined ? 0 : savePrices(db, body)
+        if (body.keep_days === undefined) return { ...settings(), filled, deleted: 0 }
         saveKeepDays(db, body.keep_days)
-        return { ...settings(), deleted: deleteOldRuns(db) }
+        return { ...settings(), filled, deleted: deleteOldRuns(db) }
       },
     },
     {

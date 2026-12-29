@@ -91,13 +91,13 @@ function Prices({ saved, reload }: { saved: Saved; reload: () => void }) {
     const twice = names.find((name, i) => names.indexOf(name) !== i)
     if (twice) throw new Error(`${twice} is in the list twice.`)
     if (used.some((row) => row.input === '' || row.output === '')) throw new Error('Fill in both prices for each model. Use 0 for a free model.')
-    await change('PUT', '/api/settings', { prices: used.map((row) => ({ model: row.model.trim(), input_per_million: Number(row.input), output_per_million: Number(row.output) })) })
+    const { filled } = await change<{ filled: number }>('PUT', '/api/settings', { prices: used.map((row) => ({ model: row.model.trim(), input_per_million: Number(row.input), output_per_million: Number(row.output) })) })
     setRows(used)
     reload()
-    return 'Prices saved. New runs will use them.'
+    return `Prices saved.${filled ? ` ${plural(filled, 'earlier run')} had a blank cost that is now filled in.` : ''}`
   })
   return (
-    <Section title="Model prices" about="In dollars for one million tokens, used to work out the cost of new runs. Saved runs keep their cost. A model that is not listed shows no cost, unless the agent sends one.">
+    <Section title="Model prices" about="In dollars for one million tokens, used to work out the cost of a run. Changing a price does not change costs that are already known. A model that is not listed shows no cost, unless the agent sends one.">
       <form onSubmit={(event) => { event.preventDefault(); void save() }}>
         {rows.length > 0 && (
           <table className="table compact prices">

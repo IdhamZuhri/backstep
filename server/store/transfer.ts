@@ -44,6 +44,7 @@ export function deleteRuns(db: DatabaseSync, body: unknown): number {
     ? ['id in (select value from json_each(?))', JSON.stringify(ids)]
     : ['start_us < ?', before as number]
   return transaction(db, () => {
+    db.prepare(`delete from step_search where rowid in (select num from steps where run_id in (select id from runs where ${condition}))`).run(value)
     db.prepare(`delete from steps where run_id in (select id from runs where ${condition})`).run(value)
     db.prepare(`delete from search where rowid in (select num from runs where ${condition})`).run(value)
     return Number(db.prepare(`delete from runs where ${condition}`).run(value).changes)

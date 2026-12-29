@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { AgentInfo, RunSummary } from '../../../server/types.ts'
-import { change, get, useData, withQuery, type ApiError } from '../api.ts'
+import { change, download, get, useData, withQuery, type ApiError } from '../api.ts'
 import { ago, between, cost, count, duration, fullTime, plural } from '../format.ts'
 import { go, Link, setQuery, useAddress } from '../router.tsx'
 import { Connect } from '../ui/Connect.tsx'
@@ -106,6 +106,7 @@ export function Runs({ agents }: { agents: AgentInfo[] | undefined }) {
     setConfirming(false)
     first.reload()
   })
+  const saveFile = () => attempt(() => download('/api/export', { ids: [...selected] }, `backstep-${plural(selected.size, 'run').replace(' ', '-')}.json`))
   const toggle = (id: string) => setSelected((old) => {
     const next = new Set(old)
     if (!next.delete(id)) next.add(id)
@@ -132,7 +133,7 @@ export function Runs({ agents }: { agents: AgentInfo[] | undefined }) {
       {agents?.length === 0 ? <Connect /> : (
         <>
           <div className="toolbar">
-            <FilterBox name="q" label="Search runs" type="search" placeholder="Search inputs, outputs, errors and step names" />
+            <FilterBox name="q" label="Search runs" type="search" placeholder="Search questions, answers, errors and all step text" />
             <Select label="Result" hideLabel value={value('status') ?? ''} onChange={(v) => setQuery({ status: v })}
               options={[['', 'Any result'], ...Object.entries(statusWords)]} />
             <Select label="Order" hideLabel value={sort} options={sorts} onChange={(v) => setQuery({ sort: v === 'newest' ? undefined : v })} />
@@ -161,7 +162,7 @@ export function Runs({ agents }: { agents: AgentInfo[] | undefined }) {
                   <b>{selected.size} selected</b>
                   <button type="button" className="button primary" disabled={selected.size !== 2} onClick={compare}>Compare</button>
                   {selected.size !== 2 && <span className="muted">Select two runs to compare them</span>}
-                  <a className="button" href={withQuery('/api/export', { ids: [...selected].join(',') })} download>Export</a>
+                  <button type="button" className="button" onClick={saveFile}>Export</button>
                   <button type="button" className="button" onClick={() => setConfirming(true)}>Delete</button>
                   <button type="button" className="button plain" onClick={() => setSelected(new Set())}>Clear selection</button>
                 </>

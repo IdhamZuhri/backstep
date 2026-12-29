@@ -16,7 +16,7 @@ export function toRun(raw: Raw, nowUs: number): RunRow {
   } as RunRow
 }
 
-export function toStep(raw: Raw): StepRow {
+export function toStep({ num: _num, ...raw }: Raw): StepRow {
   return {
     ...raw, input: parse(raw.input), output: parse(raw.output), attributes: parse(raw.attributes), truncated: raw.truncated === 1,
   } as StepRow
@@ -112,7 +112,9 @@ class Where {
   search(text: string): void {
     for (const word of text.replaceAll('\0', ' ').split(/\s+/).filter(Boolean)) {
       if (/[\p{L}\p{N}]/u.test(word) && !unspaced.test(word)) {
-        this.add('num in (select rowid from search where search match ?)', `"${word.replaceAll('"', '""')}"*`)
+        const term = `"${word.replaceAll('"', '""')}"*`
+        this.add(`(num in (select rowid from search where search match ?)
+          or id in (select run_id from steps where num in (select rowid from step_search where step_search match ?)))`, term, term)
       } else {
         this.add('num in (select rowid from search where instr(lower(body), lower(?)))', word)
       }

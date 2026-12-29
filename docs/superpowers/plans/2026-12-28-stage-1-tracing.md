@@ -376,8 +376,8 @@ A separate reviewer read the whole stage. It found nothing critical and 8 import
 Small points left for later:
 
 - [ ] Rejected protobuf spans are dropped without telling the sender (JSON does tell it).
-- [ ] One item that is refused (400 or 413) makes the kits drop the up to 50 items sent with it.
-- [ ] Exporting about 400 or more selected runs at once fails, because the ids are in the address.
+- [x] One item that is refused (400 or 413) makes the kits drop the items sent with it. Already prevented: the kits now only send valid data, and a large item is sent alone.
+- [x] Exporting about 400 or more selected runs at once fails. Fixed 2026-12-29.
 - [ ] The run view loads the text of all steps every time it refreshes, which is slow for runs of hundreds of MB.
 - [ ] A chain of about 3,000 steps inside each other cannot be opened.
 - [ ] Cut text has no note for a run's own input and output, or for errors over 1 MB.

@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { after, test } from 'node:test'
 import { loadConfig } from '../server/config.ts'
-import { openDb } from '../server/store/db.ts'
+import { migrations, openDb } from '../server/store/db.ts'
+import { getRun, listRuns } from '../server/store/read.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'backstep db '))
 after(() => rmSync(root, { recursive: true, force: true }))
@@ -15,7 +16,7 @@ const pragma = (db: DatabaseSync, name: string) =>
 
 test('creates the newest schema version', () => {
   const db = openDb(join(root, 'new.db'))
-  assert.equal(pragma(db, 'user_version'), 2)
+  assert.equal(pragma(db, 'user_version'), 3)
   assert.equal(pragma(db, 'journal_mode'), 'wal')
   db.close()
 })
@@ -71,4 +72,19 @@ test('restoring an upgrade backup works, and never overwrites it', () => {
   copyFileSync(`${path}.backup-0`, path)
   openDb(path).close()
   assert.ok(existsSync(`${path}.backup-0`) && existsSync(`${path}.backup-0-2`))
+})
+
+test('text in steps saved by an older version can be searched after the upgrade', () => {
+  const path = join(root, 'version 2.db')
+  const old = new DatabaseSync(path)
+  for (const sql of migrations.slice(0, 2)) old.exec(sql)
+  old.exec(`pragma user_version = 2;
+    insert into runs(id, agent, name, status, start_us, updated_us) values('r', 'a', 'n', 'ok', 1, 1);
+    insert into steps(id, run_id, name, type, status, start_us, output, truncated) values('s', 'r', 'find', 'tool', 'ok', 1, '"satu\\nkedai"', 1)`)
+  old.close()
+  const db = openDb(path)
+  assert.deepEqual(listRuns(db, { q: 'kedai' }).runs.map((r) => r.id), ['r'])
+  const [step] = getRun(db, 'r')!.tree
+  assert.deepEqual([step!.output, step!.truncated, 'num' in step!], ['satu\nkedai', true, false])
+  db.close()
 })

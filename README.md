@@ -9,7 +9,7 @@ Backstep is a personal toolkit for building better AI agents. It is written from
 ## What works now
 
 - **Every step of a run:** model calls, tool calls, inputs, outputs, errors, time, tokens and cost, as a tree, a timeline or a graph.
-- **Finding runs:** search, filters by result, version, tag, speed and cost, and an overview of each agent.
+- **Finding runs:** search in all text, including inside steps, filters by result, version, tag, speed and cost, and an overview of each agent.
 - **Comparing:** two runs side by side with the differences marked, and whole conversations.
 - **Your data:** one SQLite file on your computer, with backup, import, export and optional deletion of old runs.
 

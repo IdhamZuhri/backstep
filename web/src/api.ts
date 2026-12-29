@@ -47,6 +47,15 @@ async function request(method: string, path: string, body?: unknown): Promise<st
 export const get = async <T>(path: string) => JSON.parse(await request('GET', path)) as T
 export const change = async <T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body: unknown) => JSON.parse(await request(method, path, body)) as T
 
+/** Saves the reply as a file on the reader's computer. */
+export async function download(path: string, body: unknown, name: string): Promise<void> {
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(new Blob([await request('POST', path, body)], { type: 'application/json' }))
+  link.download = name
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000)
+}
+
 export const withQuery = (path: string, values: Record<string, string | number | undefined>): string => {
   const query = new URLSearchParams()
   for (const [name, value] of Object.entries(values)) if (value !== undefined && value !== '') query.set(name, String(value))

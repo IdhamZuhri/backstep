@@ -74,6 +74,22 @@ test('paging shows each run once, even with equal times', () => {
   assert.throws(() => listRuns(db, { cursor: 'rubbish' }), /page/)
 })
 
+test('search finds text inside steps', () => {
+  const db = load([run('a'), run('b'), run('c', { input: 'tapak kaki' })], [
+    step('a', 's', 0, { output: { note: 'Kedai tutup\nesok pagi' } }), step('a', 't', 1, { error: 'TimeoutError: gateway' }),
+    step('b', 's', 0, { input: 'Saya nak beli buku-buku lama' }),
+  ])
+  const ids = (q: string) => listRuns(db, { q }, NOW).runs.map((r) => r.id).join('')
+  assert.deepEqual(['esok', 'gateway', 'buku-buku', 'buku', 'kedai timeouterror', 'kedai buku', 'kaki'].map(ids), ['a', 'a', 'b', 'b', 'a', '', 'c'])
+  // A step that is sent again replaces its text, and a deleted run leaves nothing behind.
+  saveBatch(db, { runs: [], steps: [step('b', 's', 0, { input: 'Saya nak beli kasut' })] }, NOW)
+  assert.deepEqual([ids('buku'), ids('kasut')], ['', 'b'])
+  deleteRuns(db, { ids: ['a'] })
+  assert.equal(ids('esok'), '')
+  saveBatch(db, { runs: [run('d')], steps: [step('d', 's', 0, { output: 'baru' })] }, NOW)
+  assert.deepEqual([ids('esok'), ids('baru')], ['', 'd'])
+})
+
 test('unusual searches do not fail', () => {
   const db = load([run('a', { input: '請退款中文 100% "quoted" a*b' }), run('b', { input: 'plain' })])
   const ids = (q: string) => listRuns(db, { q }, NOW).runs.map((r) => r.id).join('')
@@ -169,6 +185,10 @@ test('addresses', async () => {
   assert.equal((await get('/api/compare?a=a&b=b'))[1].rows.length, 1)
   assert.equal((await get('/api/compare?a=a&b=none'))[0], 404)
   const file = await send(app.port, 'GET', '/api/export?ids=a,b')
+  const many = JSON.stringify({ ids: ['a', 'b', ...Array.from({ length: 2000 }, () => crypto.randomUUID())] })
+  assert.equal((await send(app.port, 'POST', '/api/export', origin, many)).text, file.text)
+  assert.equal((await send(app.port, 'POST', '/api/export', origin, '{"ids":5}')).status, 400)
+  assert.equal((await send(app.port, 'POST', '/api/export', { origin: 'https://evil.example' }, many)).status, 403)
   assert.match(String(file.headers['content-disposition']), /attachment; filename="backstep-.*\.json"/)
 
   const change = (method: string, path: string, body: unknown, headers: Record<string, string> = origin) =>

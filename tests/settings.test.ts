@@ -48,6 +48,20 @@ test('a changed price affects new runs only', async (t) => {
   assert.deepEqual([await cost('before'), await cost('after')], [2, 5])
 })
 
+test('a new price fills in blank costs and changes no other cost', async (t) => {
+  const { call, db } = await open(t)
+  const chat = { name: 'chat', type: 'model' as const, status: 'ok' as const, tokens_in: 1_000_000, tokens_out: 1_000_000, start_us: 1, end_us: 2 }
+  saveBatch(db, { runs: [run('blank'), run('known'), run('other'), run('none')], steps: [
+    { ...chat, id: '1', run_id: 'blank', model: 'M1' }, { ...chat, id: '2', run_id: 'blank', model: 'm1' },
+    { ...chat, id: '1', run_id: 'known', model: 'm1', cost: 9 }, { ...chat, id: '1', run_id: 'other', model: 'm2' },
+    { ...chat, id: '1', run_id: 'none', model: 'm1', tokens_in: null, tokens_out: null },
+  ] })
+  const saved = await call('PUT', '/api/settings', { prices: [{ model: 'm1', input_per_million: 1, output_per_million: 2 }] })
+  assert.equal(saved.body.filled, 1)
+  const cost = async (id: string) => (await call('GET', `/api/runs/${id}`)).body.run.cost
+  assert.deepEqual([await cost('blank'), await cost('known'), await cost('other'), await cost('none')], [6, 9, null, null])
+})
+
 test('old runs are kept unless automatic deletion is on', async (t) => {
   const { call, db, ids } = await open(t)
   saveBatch(db, { runs: [run('new'), run('week', 8), run('year', 400)], steps: [] })
