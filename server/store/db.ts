@@ -78,7 +78,7 @@ export function openDb(path: string): DatabaseSync {
   try {
     const version = (db.prepare('pragma user_version').get() as { user_version: number }).user_version
     if (version > migrations.length) {
-      throw new Error('This data was made by a newer version of Backstep. Update Backstep to open it.')
+      throw new Error('This data was made by a newer version of Clearun. Update Clearun to open it.')
     }
     db.exec('pragma journal_mode = wal; pragma synchronous = normal; pragma busy_timeout = 5000')
 

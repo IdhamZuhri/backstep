@@ -41,7 +41,7 @@ function Connection({ saved, reload }: { saved: Saved; reload: () => void }) {
   const renew = async () => {
     await run(async () => {
       await change('POST', '/api/settings/key', {})
-      return 'The new key works now. Update BACKSTEP_KEY for each agent.'
+      return 'The new key works now. Update CLEARUN_KEY for each agent.'
     })
     setAsking(false)
     reload()
@@ -147,7 +147,7 @@ function Cleanup({ saved, reload }: { saved: Saved; reload: () => void }) {
     })
   }
   return (
-    <Section title="Automatic deletion" about="Off unless you turn it on. Old runs are deleted when Backstep starts, and then once a day.">
+    <Section title="Automatic deletion" about="Off unless you turn it on. Old runs are deleted when Clearun starts, and then once a day.">
       <form className="row" onSubmit={(event) => { event.preventDefault(); void save() }}>
         <label className="tick"><input type="checkbox" checked={on} onChange={(event) => { setOn(event.target.checked); setAsking(null); clear() }} />Delete runs older than</label>
         <span className="field days"><input aria-label="Days" type="number" min="1" max="3650" required disabled={!on} value={days} onChange={(event) => { setDays(event.target.value); setAsking(null); clear() }} /></span>
@@ -192,7 +192,7 @@ function Data({ saved }: { saved: Saved }) {
       </div>
       {result}
       {path && <Code text={path} />}
-      <p className="muted">To export, select runs on the <Link to="/runs">Runs page</Link>. To restore a backup, stop Backstep and replace backstep.db in the data folder with the backup file. Delete backstep.db-wal and backstep.db-shm if they are there.</p>
+      <p className="muted">To export, select runs on the <Link to="/runs">Runs page</Link>. To restore a backup, stop Clearun and replace clearun.db in the data folder with the backup file. Delete clearun.db-wal and clearun.db-shm if they are there.</p>
     </Section>
   )
 }
@@ -200,13 +200,13 @@ function Data({ saved }: { saved: Saved }) {
 const themes = [['', 'Same as this computer'], ['light', 'Light'], ['dark', 'Dark']] as const
 
 function Appearance() {
-  const [theme, setTheme] = useState(() => localStorage.getItem('backstep-theme') ?? '')
+  const [theme, setTheme] = useState(() => localStorage.getItem('clearun-theme') ?? '')
   useEffect(() => {
     if (theme) {
-      localStorage.setItem('backstep-theme', theme)
+      localStorage.setItem('clearun-theme', theme)
       document.documentElement.dataset.theme = theme
     } else {
-      localStorage.removeItem('backstep-theme')
+      localStorage.removeItem('clearun-theme')
       delete document.documentElement.dataset.theme
     }
   }, [theme])
@@ -218,7 +218,7 @@ export function Settings() {
   const { data, error, reload } = useData<Saved>('settings', () => '/api/settings', 0)
   return (
     <div className="settings">
-      <header className="page-head"><h1>Settings</h1>{data && <span className="muted">Backstep {data.version}</span>}</header>
+      <header className="page-head"><h1>Settings</h1>{data && <span className="muted">Clearun {data.version}</span>}</header>
       {error && error.status !== 0 && <Notice kind="error">{error.message}</Notice>}
       {data && (
         <>

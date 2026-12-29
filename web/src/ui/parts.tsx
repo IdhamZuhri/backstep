@@ -51,5 +51,5 @@ export function Select({ label, value, onChange, options, hideLabel }: {
 }
 
 export function usePageTitle(title: string): void {
-  useEffect(() => void (document.title = `${title} - Backstep`), [title])
+  useEffect(() => void (document.title = `${title} - Clearun`), [title])
 }

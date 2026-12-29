@@ -14,7 +14,7 @@ const genAi: Record<string, StepType> = {
 export function stepType(span: OtlpSpan): StepType {
   const read = (name: string) => String(span.attributes[name] ?? '')
   return (
-    own[read('backstep.type')] ??
+    own[read('clearun.type')] ??
     openInference[read('openinference.span.kind').toUpperCase()] ??
     genAi[read('gen_ai.operation.name')] ??
     (span.name.startsWith('claude_code.llm_request') ? 'model' : undefined) ??
@@ -26,8 +26,8 @@ export function stepType(span: OtlpSpan): StepType {
 
 /** For each field, the attributes that can hold it. The first one present is used. */
 export const fieldNames = {
-  input: ['backstep.input', 'gen_ai.input.messages', 'gen_ai.tool.call.arguments', 'gen_ai.retrieval.query.text', 'input.value', 'gen_ai.prompt'],
-  output: ['backstep.output', 'gen_ai.output.messages', 'gen_ai.tool.call.result', 'gen_ai.retrieval.documents', 'output.value', 'gen_ai.completion'],
+  input: ['clearun.input', 'gen_ai.input.messages', 'gen_ai.tool.call.arguments', 'gen_ai.retrieval.query.text', 'input.value', 'gen_ai.prompt'],
+  output: ['clearun.output', 'gen_ai.output.messages', 'gen_ai.tool.call.result', 'gen_ai.retrieval.documents', 'output.value', 'gen_ai.completion'],
   model: ['gen_ai.response.model', 'gen_ai.request.model', 'llm.model_name'],
   provider: ['gen_ai.provider.name', 'gen_ai.system'],
   tokens_in: ['gen_ai.usage.input_tokens', 'gen_ai.usage.prompt_tokens', 'llm.token_count.prompt'],

@@ -55,7 +55,7 @@ export function App() {
     <div className="shell">
       <a className="skip" href="#main">Skip to content</a>
       <nav className="side" aria-label="Main">
-        <Link to="/" className="brand"><img src="/icon.svg" alt="" width="24" height="24" />Backstep</Link>
+        <Link to="/" className="brand"><img src="/icon.svg" alt="" width="24" height="24" />Clearun</Link>
         {listPage && names.length > 0 && (
           <Select label="Agent" value={agent} onChange={(value) => setQuery({ agent: value, version: undefined })}
             options={[['', 'All agents'], ...names.map((name) => [name, name] as const)]} />
@@ -69,7 +69,7 @@ export function App() {
         </ul>
       </nav>
       <main id="main" tabIndex={-1}>
-        {offline && <Notice kind="error">Backstep is not running. Start it with <code>npm start</code>. This page will continue by itself.</Notice>}
+        {offline && <Notice kind="error">Clearun is not running. Start it with <code>npm start</code>. This page will continue by itself.</Notice>}
         <Page path={path} agents={agents} />
       </main>
     </div>

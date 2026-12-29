@@ -5,7 +5,7 @@ import { transaction } from './db.ts'
 import { toRun, toStep } from './read.ts'
 import { saveBatch } from './write.ts'
 
-const FORMAT = 'backstep/1'
+const FORMAT = 'clearun/1'
 
 /** Removes empty values and the ones that are worked out again when the file is imported. */
 function trim(row: object, computed: string[]): Record<string, unknown> {
@@ -27,7 +27,7 @@ export function exportRuns(db: DatabaseSync, ids: string[]): { format: typeof FO
 }
 
 export function importRuns(db: DatabaseSync, body: unknown): { runs: number; rejected: Rejected[] } {
-  if ((body as { format?: unknown } | null)?.format !== FORMAT) throw new InputError('This is not a Backstep export file.')
+  if ((body as { format?: unknown } | null)?.format !== FORMAT) throw new InputError('This is not a Clearun export file.')
   const { batch, rejected } = parseNative(body)
   // Time 0 means "not updated now", so an unfinished run in the file does not look as if it is still working.
   saveBatch(db, batch, 0)

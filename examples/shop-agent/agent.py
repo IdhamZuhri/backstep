@@ -1,4 +1,4 @@
-"""A small shop-support agent for trying Backstep. All of its data is fake.
+"""A small shop-support agent for trying Clearun. All of its data is fake.
 
     python agent.py "Can I return order 1042?"
     python agent.py "Can I return order 1042?" --fault loop
@@ -15,7 +15,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "kits" / "python"))
-from backstep import step, trace  # noqa: E402
+from clearun import step, trace  # noqa: E402
 
 DATA = json.loads((HERE / "script.json").read_text(encoding="utf-8"))
 OLLAMA = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
@@ -145,7 +145,7 @@ def with_ollama(question):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="A small shop-support agent for trying Backstep.")
+    parser = argparse.ArgumentParser(description="A small shop-support agent for trying Clearun.")
     parser.add_argument("question")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--fault", choices=["wrong-tool", "invented-policy", "loop", "leak"], help="make a mistake on purpose")

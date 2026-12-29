@@ -1,6 +1,6 @@
-"""Backstep kit for Python 3.10 or newer. One file, no packages.
+"""Clearun kit for Python 3.10 or newer. One file, no packages.
 
-    from backstep import trace, step
+    from clearun import trace, step
 
     @trace(agent="my-agent", version="1.2")
     def answer(question):
@@ -8,8 +8,8 @@
             s.output = search(question)
         return reply(s.output)
 
-Set BACKSTEP_KEY (and BACKSTEP_URL if you changed the port) before starting your agent.
-If Backstep is closed, your agent works as normal.
+Set CLEARUN_KEY (and CLEARUN_URL if you changed the port) before starting your agent.
+If Clearun is closed, your agent works as normal.
 
 Works with normal, async and generator functions. A new thread does not know which run it belongs to.
 To include its steps, start it with: contextvars.copy_context().run(your_function)
@@ -33,7 +33,7 @@ from collections import deque
 __all__ = ["configure", "trace", "step", "flush"]
 
 _settings = {"url": None, "key": None, "agent": None, "version": None}
-_active = contextvars.ContextVar("backstep_active", default=None)  # the _Step that is working now
+_active = contextvars.ContextVar("clearun_active", default=None)  # the _Step that is working now
 
 
 def _current():
@@ -180,7 +180,7 @@ class _Step:
         self._extra = {}
         self._run = run
         self._base = {"name": _text(name), "type": type, "input": input, "model": _text(model), "provider": _text(provider)}
-        self._shown = False  # Backstep has heard of this step
+        self._shown = False  # Clearun has heard of this step
         self.parent = None
         self.root = self
         self.ended = False
@@ -203,7 +203,7 @@ class _Step:
         return self
 
     def _show_parents(self):
-        """Steps are sent when they end, so tell Backstep about the ones above that are still working."""
+        """Steps are sent when they end, so tell Clearun about the ones above that are still working."""
         above = self.parent
         while above and not above._shown:
             above._shown = True
@@ -401,7 +401,7 @@ class _Sender:
             self.trim()
             self.urgent = self.urgent or urgent
             if self.thread is None:
-                self.thread = threading.Thread(target=self.loop, name="backstep", daemon=True)
+                self.thread = threading.Thread(target=self.loop, name="clearun", daemon=True)
                 try:
                     self.thread.start()
                 except RuntimeError:  # Python is closing
@@ -453,17 +453,17 @@ class _Sender:
 
     def post(self, batch):
         """Returns False only when trying again later could work."""
-        url = (_settings["url"] or os.environ.get("BACKSTEP_URL") or "http://127.0.0.1:4747").rstrip("/")
-        key = _settings["key"] or os.environ.get("BACKSTEP_KEY")
+        url = (_settings["url"] or os.environ.get("CLEARUN_URL") or "http://127.0.0.1:4747").rstrip("/")
+        key = _settings["key"] or os.environ.get("CLEARUN_KEY")
         if not key:
-            self.warn("BACKSTEP_KEY is not set, so nothing is recorded.")
+            self.warn("CLEARUN_KEY is not set, so nothing is recorded.")
             return True
         runs, steps = (b",".join(data for kind, data in batch if kind == wanted) for wanted in ("runs", "steps"))
         request = urllib.request.Request(
             url + "/api/ingest", method="POST", data=b'{"runs":[' + runs + b'],"steps":[' + steps + b"]}",
             headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
         try:
-            # Backstep is on this computer, so ignore any proxy settings.
+            # Clearun is on this computer, so ignore any proxy settings.
             with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=2) as reply:
                 rejected = json.load(reply).get("rejected")
             if rejected:
@@ -488,7 +488,7 @@ class _Sender:
             return
         self.warned = True
         try:
-            print(f"Backstep: {message} Your agent is not affected.", file=sys.stderr)
+            print(f"Clearun: {message} Your agent is not affected.", file=sys.stderr)
         except Exception:
             pass
 

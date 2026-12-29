@@ -1,15 +1,15 @@
 /**
- * Backstep kit for JavaScript and TypeScript. One file, no packages.
+ * Clearun kit for JavaScript and TypeScript. One file, no packages.
  *
- *   import { trace, step } from './backstep.ts'
+ *   import { trace, step } from './clearun.ts'
  *
  *   const answer = trace({ agent: 'my-agent' }, async (question: string) => {
  *     const found = await step('search', { type: 'tool', input: question }, () => search(question))
  *     return write(found)
  *   })
  *
- * Set BACKSTEP_KEY (and BACKSTEP_URL if you changed the port) before starting your agent.
- * If Backstep is closed, your agent works as normal.
+ * Set CLEARUN_KEY (and CLEARUN_URL if you changed the port) before starting your agent.
+ * If Clearun is closed, your agent works as normal.
  * If your agent crashes or calls process.exit(), the last steps are still sent.
  */
 import { AsyncLocalStorage } from 'node:async_hooks'
@@ -52,7 +52,7 @@ export interface StepHandle {
 }
 
 const settings: Settings = {}
-/** A step that is working. `shown` means Backstep has heard of it. */
+/** A step that is working. `shown` means Clearun has heard of it. */
 interface Working {
   base: { id: string; run_id: string }
   parent?: Working
@@ -103,7 +103,7 @@ async function record<R>(
   }
   const working: Working = { base, shown: false, ...(parent ? { parent } : {}) }
   const finish = (end: End) => {
-    // Steps are sent when they end, so tell Backstep about the ones above that are still working.
+    // Steps are sent when they end, so tell Clearun about the ones above that are still working.
     for (let above = parent; above && !above.shown; above = above.parent) {
       above.shown = true
       add('steps', { ...above.base, input: undefined, status: 'running' })
@@ -235,7 +235,7 @@ let warned = false
 function warn(message: string): void {
   if (warned) return
   warned = true
-  console.warn(`Backstep: ${message} Your agent is not affected.`)
+  console.warn(`Clearun: ${message} Your agent is not affected.`)
 }
 
 function add(list: Item['list'], item: object): void {
@@ -277,7 +277,7 @@ function takeBatch(items: Item[]): { batch: Item[]; bytes: number } {
   return { batch, bytes }
 }
 
-/** Sends everything waiting, one request at a time. Returns false if Backstep could not be reached. */
+/** Sends everything waiting, one request at a time. Returns false if Clearun could not be reached. */
 function send(evenIfWaiting = false): Promise<boolean> {
   if (sending) return sending
   if (!evenIfWaiting && Date.now() < retryAt) {
@@ -308,8 +308,8 @@ async function sendAll(): Promise<boolean> {
 }
 
 const target = () => ({
-  url: `${String(settings.url ?? process.env.BACKSTEP_URL ?? 'http://127.0.0.1:4747').replace(/\/+$/, '')}/api/ingest`,
-  key: settings.key ?? process.env.BACKSTEP_KEY,
+  url: `${String(settings.url ?? process.env.CLEARUN_URL ?? 'http://127.0.0.1:4747').replace(/\/+$/, '')}/api/ingest`,
+  key: settings.key ?? process.env.CLEARUN_KEY,
 })
 
 function toBody(batch: Item[]): string {
@@ -321,7 +321,7 @@ function toBody(batch: Item[]): string {
 async function post(batch: Item[]): Promise<boolean> {
   const { url, key } = target()
   if (!key) {
-    warn('BACKSTEP_KEY is not set, so nothing is recorded.')
+    warn('CLEARUN_KEY is not set, so nothing is recorded.')
     return true
   }
   try {
@@ -369,19 +369,19 @@ const LAST_SEND = `
 `
 
 // After a crash or process.exit() this process can no longer wait for a request, so a short second one sends what is left.
-// Steps that were already on their way are sent again; Backstep keeps one copy.
+// Steps that were already on their way are sent again; Clearun keeps one copy.
 process.on('exit', () => {
   try {
     const left = [...inFlight, ...queue]
     const { url, key } = target()
     if (!left.length || !key || Date.now() < retryAt) return
     // In an agent packed as its own program, this would start the agent again.
-    if (!/^node/i.test(basename(process.execPath)) || process.env.BACKSTEP_LAST_SEND) return
+    if (!/^node/i.test(basename(process.execPath)) || process.env.CLEARUN_LAST_SEND) return
     const bodies: string[] = []
     while (left.length) bodies.push(toBody(takeBatch(left).batch))
     spawnSync(process.execPath, ['--input-type=module', '-e', LAST_SEND], {
       input: [JSON.stringify({ url, key }), ...bodies].join('\n'), timeout: 2500, windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'],
-      env: { ...process.env, NODE_OPTIONS: '', BACKSTEP_LAST_SEND: '1' },
+      env: { ...process.env, NODE_OPTIONS: '', CLEARUN_LAST_SEND: '1' },
     })
   } catch {
     // Never change how the agent ends.

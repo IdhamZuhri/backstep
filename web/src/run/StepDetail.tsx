@@ -39,11 +39,11 @@ export function Value({ value, raw }: { value: unknown; raw?: boolean }) {
 
 const notes = {
   'missing parent': 'The step above this one never arrived, so it is shown at the top level.',
-  loop: 'The links between these steps formed a loop. Backstep broke the loop here.',
+  loop: 'The links between these steps formed a loop. Clearun broke the loop here.',
   'bad time': 'This step says it ended before it started, so its time is shown as 0.',
 }
 
-const viewKey = 'backstep-view'
+const viewKey = 'clearun-view'
 
 export function StepDetail({ step }: { step: StepNode }) {
   const [view, setView] = useState<'readable' | 'raw'>(() => (localStorage.getItem(viewKey) === 'raw' ? 'raw' : 'readable'))

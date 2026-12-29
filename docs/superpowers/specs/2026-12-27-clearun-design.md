@@ -1,4 +1,4 @@
-# Design: Backstep
+# Design: Clearun
 
 Date: 2026-12-27 | Status: approved 2026-12-28 | Research: [report](../../research/agent-tracing-eval/report.md)
 
@@ -46,7 +46,7 @@ A personal, complete toolkit to trace, evaluate, secure and improve an AI agent.
 ## 4. How it works
 
 ```text
-Your agent --(small kit, or OpenTelemetry)--> Backstep server --> SQLite file
+Your agent --(small kit, or OpenTelemetry)--> Clearun server --> SQLite file
                                                   |   ^
 Browser screens <---------------------------------+   |
                                                   |   |
@@ -111,7 +111,7 @@ Alert rule > Alert            Rating (thumbs, note, corrected answer)
 ### Prompts
 - Versions with differences highlighted, notes, `draft` and `live` labels, one-click undo.
 - Playground: variables, model settings, and side-by-side comparison using local models.
-- The agent can fetch the live prompt; the kit keeps the last copy if the Backstep is off.
+- The agent can fetch the live prompt; the kit keeps the last copy if the Clearun is off.
 - Each run records its prompt version, so results can be compared by prompt.
 
 ### Security
@@ -132,13 +132,13 @@ Alert rule > Alert            Rating (thumbs, note, corrected answer)
 - Local AI explains the likely cause and suggests a change, labelled as a suggestion.
 - **"Copy for coding assistant":** a ready prompt with evidence, to paste into Claude Code or similar.
 - Test again: reruns the failing examples and shows before and after.
-- The Backstep never edits the agent's code by itself.
+- The Clearun never edits the agent's code by itself.
 
 ## 6. Connecting the agent
 
 **Send runs** (Python shown; JavaScript matches it):
 ```python
-from backstep import trace, step
+from clearun import trace, step
 
 @trace(agent="my-agent", version="1.2")
 def answer(question):
@@ -146,9 +146,9 @@ def answer(question):
         s.output = search(question)
     return reply(s.output)
 ```
-If the Backstep is closed, the agent keeps working and the kit drops the data quietly after a short wait.
+If the Clearun is closed, the agent keeps working and the kit drops the data quietly after a short wait.
 
-**Let the Backstep test the agent**, in one of two ways:
+**Let the Clearun test the agent**, in one of two ways:
 - **Web address:** it sends `{ "input": ..., "run_id": ..., "prompt_version": ... }` and reads `{ "output": ... }`.
 - **Command:** it starts a command on this PC with the same JSON as input and output.
 
@@ -222,14 +222,14 @@ Each stage gets its own plan, is tested, and can be used before the next begins.
 2. The sample agent's run appears within 2 seconds, with correct order, nesting, time and errors, from both kits.
 3. The same run sent through OpenTelemetry in JSON and protobuf gives the same tree.
 4. With 100,000 steps stored, the run list and a run open in under 1 second.
-5. The agent still works normally when the Backstep is closed.
+5. The agent still works normally when the Clearun is closed.
 6. Requests from another website or without the key are refused.
 
 **Testing:** automatic tests with Node's and Python's built-in test tools for each part, plus a full check in a real browser.
 
 ### Folder layout
 ```text
-D:\project1
+clearun/
   server/  web/  kits/js/  kits/python/  examples/shop-agent/  tests/  docs/  data/ (private, not in Git)
 ```
 
@@ -239,7 +239,7 @@ Exact colours and spacing, table column defaults, chart details, SQL indexes, an
 
 ## 12. Decisions
 
-1. Name: Backstep, for stepping back through what an agent did to find where it went wrong.
+1. Name: Clearun, for seeing each run clearly and working towards a clean one. It was called Backstep until 2026-12-29.
 2. React and SQLite count as ordinary building blocks, not dependence on another tool.
 3. Your existing Ollama models are used as the free AI judge, and are optional.
 4. Your agent may be in any language, with ready kits for Python and JavaScript.

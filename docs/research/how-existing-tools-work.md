@@ -2,7 +2,7 @@
 
 Date: 2026-12-28. Notes from reading public source code. Ideas only: no code was copied.
 
-| Lesson | Where I saw it | What Backstep does |
+| Lesson | Where I saw it | What Clearun does |
 |---|---|---|
 | Work out a step's type by trying rules in a fixed order: the tool's own label, then OpenInference, then the `gen_ai` standard, then tool fields, then "has a model" | Langfuse `ObservationTypeMapper.ts` | Same idea, with a short rule list |
 | Step links can loop or point to a missing parent | Langfuse `buildStepData.ts` | Guards against both; every step is always shown |

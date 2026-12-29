@@ -12,16 +12,16 @@ function stop(message: string): never {
 
 try {
   const config = loadConfig()
-  const db = openDb(join(config.dataDir, 'backstep.db'))
+  const db = openDb(join(config.dataDir, 'clearun.db'))
   const app = createApp({ db, key: config.key, port: config.port, dataDir: config.dataDir })
 
   app.once('error', (error: NodeJS.ErrnoException) =>
-    stop(error.code === 'EADDRINUSE' ? `Port ${config.port} is already in use. Set BACKSTEP_PORT to use another.` : error.message))
+    stop(error.code === 'EADDRINUSE' ? `Port ${config.port} is already in use. Set CLEARUN_PORT to use another.` : error.message))
 
   app.listen(config.port, '127.0.0.1', () => {
     keepClean(db)
     const url = `http://127.0.0.1:${(app.address() as AddressInfo).port}`
-    console.log(`Backstep is running at ${url}\n\nTo connect an agent, set these before starting it:\n  BACKSTEP_URL=${url}\n  BACKSTEP_KEY=${config.key}\n\nPress Ctrl+C to stop.`)
+    console.log(`Clearun is running at ${url}\n\nTo connect an agent, set these before starting it:\n  CLEARUN_URL=${url}\n  CLEARUN_KEY=${config.key}\n\nPress Ctrl+C to stop.`)
   })
 
   process.once('SIGINT', () => {

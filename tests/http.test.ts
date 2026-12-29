@@ -8,7 +8,7 @@ import { after, before, test } from 'node:test'
 import { gzipSync } from 'node:zlib'
 import { KEY, send, startApp } from './helpers.ts'
 
-const root = mkdtempSync(join(tmpdir(), 'backstep http '))
+const root = mkdtempSync(join(tmpdir(), 'clearun http '))
 const webDir = join(root, 'web')
 let app: Awaited<ReturnType<typeof startApp>>
 
@@ -16,7 +16,7 @@ before(async () => {
   mkdirSync(join(root, 'data'))
   mkdirSync(webDir)
   writeFileSync(join(root, 'data', 'config.json'), JSON.stringify({ key: KEY }))
-  writeFileSync(join(webDir, 'index.html'), '<title>Backstep</title>')
+  writeFileSync(join(webDir, 'index.html'), '<title>Clearun</title>')
   writeFileSync(join(webDir, 'app.js'), 'let a')
   app = await startApp({ webDir })
 })
@@ -108,7 +108,7 @@ test('pages are served with a strict policy', async () => {
   for (const path of ['/', '/runs/abc', '/runs/run.1', '/conversations/user%40example.com']) {
     const reply = await send(app.port, 'GET', path)
     assert.equal(reply.status, 200)
-    assert.match(reply.text, /Backstep/)
+    assert.match(reply.text, /Clearun/)
     assert.equal(reply.headers['content-security-policy'], policy)
   }
   assert.match(String((await send(app.port, 'GET', '/app.js')).headers['content-type']), /javascript/)
@@ -119,7 +119,7 @@ test('pages are served with a strict policy', async () => {
 
 function runMain(port: number) {
   const child = spawn(process.execPath, ['server/main.ts'], {
-    env: { ...process.env, BACKSTEP_DATA: join(root, 'main data'), BACKSTEP_PORT: String(port) },
+    env: { ...process.env, CLEARUN_DATA: join(root, 'main data'), CLEARUN_PORT: String(port) },
   })
   let output = ''
   child.stdout.on('data', (chunk) => (output += chunk))
@@ -130,7 +130,7 @@ function runMain(port: number) {
 test('main starts and prints how to connect', async () => {
   const { child, output } = runMain(0)
   try {
-    while (!output().includes('BACKSTEP_KEY=')) await new Promise((done) => setTimeout(done, 20))
+    while (!output().includes('CLEARUN_KEY=')) await new Promise((done) => setTimeout(done, 20))
     const url = /http:\/\/127\.0\.0\.1:\d+/.exec(output())![0]
     assert.equal((await fetch(`${url}/api/health`)).status, 200)
   } finally {
@@ -146,5 +146,5 @@ test('main explains a busy port', async () => {
   const code = await new Promise((done) => child.once('close', done))
   blocker.close()
   assert.equal(code, 1)
-  assert.ok(output().includes(`Port ${port} is already in use. Set BACKSTEP_PORT to use another.`))
+  assert.ok(output().includes(`Port ${port} is already in use. Set CLEARUN_PORT to use another.`))
 })

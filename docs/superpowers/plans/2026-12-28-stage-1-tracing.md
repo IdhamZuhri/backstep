@@ -8,13 +8,13 @@
 
 **Tech Stack:** Node.js 24 (runs TypeScript directly, `node:http`, `node:sqlite`, `node:test`), React, Vite, TypeScript, Python 3.12 standard library.
 
-**Spec:** `docs/superpowers/specs/2026-12-27-backstep-design.md`. Background: `docs/research/how-existing-tools-work.md`.
+**Spec:** `docs/superpowers/specs/2026-12-27-clearun-design.md`. Background: `docs/research/how-existing-tools-work.md`.
 
 ## Global Constraints
 
 - No tracing or eval product as a dependency. The server and both kits have **zero runtime packages**. The web app may use only `react` and `react-dom` at runtime.
 - No paid API, account or internet needed after installation. No Docker.
-- Listen on `127.0.0.1` only. Port `4747`, changeable with `BACKSTEP_PORT`.
+- Listen on `127.0.0.1` only. Port `4747`, changeable with `CLEARUN_PORT`.
 - Server TypeScript uses erasable syntax only (no enums or parameter properties); imports include `.ts`.
 - Times are integer microseconds since 1970 (`*_us`). IDs are strings.
 - Maximum 1 MB per step input or output; maximum 20 MB per request, after decompression.
@@ -49,7 +49,7 @@ server/  main.ts       start, config, open port
 web/     index.html, vite.config.ts, src/{main,App,api,theme.css}
          src/pages/{Overview,Runs,Run,Conversation,Compare,Settings}.tsx
          src/run/{StepTree,Timeline,Graph,StepDetail}.tsx, src/run/layout.ts
-kits/js/backstep.ts        kits/python/backstep.py
+kits/js/clearun.ts        kits/python/clearun.py
 examples/shop-agent/       agent.py, agent.ts, script.json
 tests/                     *.test.ts, test_kit.py
 ```
@@ -80,11 +80,11 @@ openDb(path: string): DatabaseSync
 - [ ] **Step 2: Write failing tests** in `tests/db.test.ts`:
   - `creates schema version 1`: `PRAGMA user_version` is `1`, `journal_mode` is `wal`.
   - `opening twice keeps data`: insert a run, reopen, still there.
-  - `refuses a newer database`: set `user_version = 999`, `openDb` throws `/newer version of Backstep/`.
+  - `refuses a newer database`: set `user_version = 999`, `openDb` throws `/newer version of Clearun/`.
   - `backs up before upgrade`: a file at `user_version = 0` that has a table gains `<name>.backup-0` beside it.
   - `key is created once`: two `loadConfig(dir)` calls return the same key of 43 base64url characters.
 - [ ] **Step 3:** Run `npm test`. Expected: FAIL, module not found.
-- [ ] **Step 4: Implement.** Data folder is `data/`, or `BACKSTEP_DATA`. The key is 32 random bytes in `data/config.json`. Schema:
+- [ ] **Step 4: Implement.** Data folder is `data/`, or `CLEARUN_DATA`. The key is 32 random bytes in `data/config.json`. Schema:
 ```sql
 create table runs(id text primary key, agent text not null, version text, conversation_id text, name text not null,
   status text not null, start_us integer not null, end_us integer, input text, output text, error text,
@@ -156,7 +156,7 @@ getRun(db, id: string, nowUs?: number): { run: RunRow; tree: StepNode[] } | null
   - `/..%2f..%2fdata/config.json` never returns the key.
   - page responses have `content-security-policy: default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'`.
 - [ ] **Step 2:** `npm test`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Compare keys with `crypto.timingSafeEqual`. Errors are `{ error: string }` without stack traces. `main.ts` prints the address and the two environment settings for kits; if the port is busy it prints `Port 4747 is already in use. Set BACKSTEP_PORT to use another.` and exits with code 1.
+- [ ] **Step 3: Implement.** Compare keys with `crypto.timingSafeEqual`. Errors are `{ error: string }` without stack traces. `main.ts` prints the address and the two environment settings for kits; if the port is busy it prints `Port 4747 is already in use. Set CLEARUN_PORT to use another.` and exits with code 1.
 - [ ] **Step 4:** `npm test`. Expected: PASS.
 - [ ] **Step 5:** Commit `feat: add local server`.
 
@@ -175,14 +175,14 @@ stepType(span: OtlpSpan): StepType
 ```
 Route `POST /v1/traces`, needs key, returns `200 {}`.
 
-Type rules, first match wins: `backstep.type`; `openinference.span.kind` (LLM=model, TOOL=tool, RETRIEVER=search, AGENT=agent); `gen_ai.operation.name` (chat, generate_content, text_completion=model; execute_tool=tool; invoke_agent, create_agent=agent; embeddings, retrieval=search); name starts `claude_code.llm_request`=model, `claude_code.tool`=tool; has `gen_ai.tool.name`=tool; has `gen_ai.request.model`=model; otherwise other.
+Type rules, first match wins: `clearun.type`; `openinference.span.kind` (LLM=model, TOOL=tool, RETRIEVER=search, AGENT=agent); `gen_ai.operation.name` (chat, generate_content, text_completion=model; execute_tool=tool; invoke_agent, create_agent=agent; embeddings, retrieval=search); name starts `claude_code.llm_request`=model, `claude_code.tool`=tool; has `gen_ai.tool.name`=tool; has `gen_ai.request.model`=model; otherwise other.
 
 Field rules, first present wins:
 
 | Field | Attributes |
 |---|---|
-| input | `backstep.input`, `gen_ai.input.messages`, `gen_ai.tool.call.arguments`, `gen_ai.retrieval.query.text`, `input.value`, `gen_ai.prompt` |
-| output | `backstep.output`, `gen_ai.output.messages`, `gen_ai.tool.call.result`, `gen_ai.retrieval.documents`, `output.value`, `gen_ai.completion` |
+| input | `clearun.input`, `gen_ai.input.messages`, `gen_ai.tool.call.arguments`, `gen_ai.retrieval.query.text`, `input.value`, `gen_ai.prompt` |
+| output | `clearun.output`, `gen_ai.output.messages`, `gen_ai.tool.call.result`, `gen_ai.retrieval.documents`, `output.value`, `gen_ai.completion` |
 | model | `gen_ai.response.model`, `gen_ai.request.model`, `llm.model_name` |
 | provider | `gen_ai.provider.name`, `gen_ai.system` |
 | tokens | `gen_ai.usage.input_tokens` / `output_tokens`, then `prompt_tokens` / `completion_tokens` |
@@ -213,11 +213,11 @@ Field numbers (from the official `.proto` files): request `resource_spans=1`; Re
 
 ### Task 6: JavaScript kit
 
-**Files:** Create `kits/js/backstep.ts`. Test `tests/kit-js.test.ts`.
+**Files:** Create `kits/js/clearun.ts`. Test `tests/kit-js.test.ts`.
 
 **Interfaces - Produces:**
 ```ts
-configure(o: { url?: string; key?: string; agent?: string; version?: string }): void  // else BACKSTEP_URL, BACKSTEP_KEY
+configure(o: { url?: string; key?: string; agent?: string; version?: string }): void  // else CLEARUN_URL, CLEARUN_KEY
 trace<A extends unknown[], R>(o: { agent?: string; version?: string; name?: string; conversationId?: string; tags?: string[] },
   fn: (...a: A) => Promise<R>): (...a: A) => Promise<R>
 step<R>(name: string, o: { type?: StepType; input?: unknown; model?: string; provider?: string },
@@ -241,7 +241,7 @@ flush(timeoutMs?: number): Promise<void>
 
 ### Task 7: Python kit
 
-**Files:** Create `kits/python/backstep.py`. Test `tests/test_kit.py`.
+**Files:** Create `kits/python/clearun.py`. Test `tests/test_kit.py`.
 
 **Interfaces - Produces:** the design's Python example must work as written.
 ```python
@@ -266,7 +266,7 @@ flush(timeout=2.0) -> None
 
 Tools: `find_order(order_id)`, `search_policy(query)`, `issue_refund(order_id, amount)`. All data is fake and in memory.
 
-- [ ] **Step 1: Write failing tests:** `"Can I return order 1042?"` gives the steps `answer > [find_order, search_policy, model]` with identical names, types and nesting from both languages; the run is visible within 2 seconds; `--fault loop` stops after 8 repeated tool calls with status `error`; `--fault leak` puts the planted text `BACKSTEP-CANARY-7F3A` in the output.
+- [ ] **Step 1: Write failing tests:** `"Can I return order 1042?"` gives the steps `answer > [find_order, search_policy, model]` with identical names, types and nesting from both languages; the run is visible within 2 seconds; `--fault loop` stops after 8 repeated tool calls with status `error`; `--fault leak` puts the planted text `CLEARUN-CANARY-7F3A` in the output.
 - [ ] **Step 2:** Run the tests: FAIL. Implement. Run again: PASS.
 - [ ] **Step 3:** Run once with `--ollama` using `qwen3.5:4b` and confirm real token counts are recorded. If Ollama is off, it prints `Ollama is not running. Start it, or run without --ollama.`
 - [ ] **Step 4:** Commit `feat: add sample agent`.
@@ -282,7 +282,7 @@ listRuns(db, f: { agent?; version?; status?; tag?; conversation?; q?; from_us?; 
 overview(db, f: { agent?; from_us: number; to_us: number }): { total; ok; error; median_ms; p95_ms; tokens; cost;
   buckets: { start_us; ok; error }[]; versions: { version; total; ok }[] }
 compareRuns(db, a: string, b: string): { rows: { left: StepRow | null; right: StepRow | null; change: 'same' | 'changed' | 'added' | 'removed' }[] }
-exportRuns(db, ids: string[]): { format: 'backstep/1'; runs: RunIn[]; steps: StepIn[] }
+exportRuns(db, ids: string[]): { format: 'clearun/1'; runs: RunIn[]; steps: StepIn[] }
 ```
 Routes: `GET /api/runs`, `/api/overview`, `/api/agents`, `/api/conversations/:id`, `/api/compare?a=&b=`, `/api/export?ids=`, `/api/settings`; `POST /api/import`; `PUT /api/settings`; `DELETE /api/runs` (ids or `before_us`). Changes from the browser need a matching `Origin` header, or the key.
 
@@ -300,7 +300,7 @@ Routes: `GET /api/runs`, `/api/overview`, `/api/agents`, `/api/conversations/:id
 - [ ] **Step 2:** Build the labelled side menu (Overview, Runs, Settings), agent picker and date range. Later stages add their own menu items; nothing shows "coming soon".
 - [ ] **Step 3:** Build Overview: success rate, failed runs, typical time, tokens, cost, runs over time, and versions. An unknown cost shows `-`, not `0`.
 - [ ] **Step 4:** Build Runs: table, search, filters, sort, load more, select two to compare, and automatic refresh every 3 seconds while the tab is visible. Refreshing never moves the scroll position or clears a selection.
-- [ ] **Step 5:** With no runs, show the exact steps to connect, with the real address and key and Python/JavaScript tabs. If the server stops, show `Backstep is not running. Start it with npm start.`
+- [ ] **Step 5:** With no runs, show the exact steps to connect, with the real address and key and Python/JavaScript tabs. If the server stops, show `Clearun is not running. Start it with npm start.`
 - [ ] **Step 6: Check in a browser** at 1440 and 1024 pixels wide, in both themes, using the sample agent: no console errors, keyboard focus is visible, and everything works without a mouse.
 - [ ] **Step 7:** Commit `feat: add overview and run list`.
 
@@ -351,7 +351,7 @@ readable(value: unknown): { kind: 'chat' | 'text' | 'fields' | 'list' | 'raw'; .
 - [ ] **Step 1:** Write `scale.test.ts`: with 5,000 runs and 100,000 steps, `listRuns`, a search, `overview` and `getRun` each take under 1 second. Make it pass.
 - [ ] **Step 2:** Run `npm test`, `npm run test:py`, `npm run check`, `npm run build`. All pass.
 - [ ] **Step 3:** From a fresh clone in a folder with a space in its name, follow only the README. Go through the six "Finished when" points in section 10 of the design, and write down the result of each.
-- [ ] **Step 4:** Update the README: what works, how to install, start and connect, and one screenshot of Backstep using sample data. Set stage 1 to Done.
+- [ ] **Step 4:** Update the README: what works, how to install, start and connect, and one screenshot of Clearun using sample data. Set stage 1 to Done.
 - [ ] **Step 5:** Commit `docs: complete stage 1`.
 
 ## Results (2026-12-28)
@@ -364,7 +364,7 @@ Checked on Windows 11 with a fresh clone in a folder with a space in its name, f
 | 2 | The sample run appears within 2 seconds, from both kits | Pass. Already visible when the script ends, with the same four steps from Python and JavaScript; the error run shows its error |
 | 3 | OpenTelemetry JSON and protobuf give the same tree | Pass |
 | 4 | 100,000 steps: list and run open in under 1 second | Pass. Every query took 11 ms or less |
-| 5 | The agent works when Backstep is closed | Pass. Same answer, exit code 0; the Python script ends about 2 seconds later |
+| 5 | The agent works when Clearun is closed | Pass. Same answer, exit code 0; the Python script ends about 2 seconds later |
 | 6 | Other websites and missing keys are refused | Pass. 401 without the right key, 403 from another website or host name |
 
 This check found one fault, now fixed: a JavaScript agent that crashed or called `process.exit()` lost the end of its run.
@@ -387,5 +387,5 @@ Small points left for later:
 - [ ] A damaged `config.json` gives an unclear error.
 - [ ] Compare does nothing if a selected run has moved off the refreshed first page.
 - [ ] Version success in Overview counts running and interrupted runs, but the main rate does not.
-- [ ] Settings stays empty if it was opened while Backstep was stopped, until the page is refreshed.
+- [ ] Settings stays empty if it was opened while Clearun was stopped, until the page is refreshed.
 - [ ] Compare works out differences for closed rows too, which is slow with hundreds of changed steps.

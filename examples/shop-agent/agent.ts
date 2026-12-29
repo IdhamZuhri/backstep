@@ -4,7 +4,7 @@
  *   node agent.ts "Can I return order 1042?"
  */
 import { parseArgs } from 'node:util'
-import { step, trace } from '../../kits/js/backstep.ts'
+import { step, trace } from '../../kits/js/clearun.ts'
 import data from './script.json' with { type: 'json' }
 
 type Order = (typeof data.orders)['1042'] | (typeof data.orders)['1044']

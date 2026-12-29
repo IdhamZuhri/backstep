@@ -30,7 +30,7 @@ async function request(method: string, path: string, body?: unknown): Promise<st
     })
   } catch {
     setOffline(true)
-    throw new ApiError(0, 'Backstep is not running. Start it with npm start.')
+    throw new ApiError(0, 'Clearun is not running. Start it with npm start.')
   }
   setOffline(false)
   const text = await reply.text()

@@ -1,4 +1,4 @@
-"""Writes the same trace as otlp.bin (protobuf) and otlp.json, without using Backstep's own code.
+"""Writes the same trace as otlp.bin (protobuf) and otlp.json, without using Clearun's own code.
 
 Run: python tests/fixtures/make_otlp.py
 """

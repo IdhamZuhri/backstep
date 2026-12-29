@@ -37,7 +37,7 @@ interface Route {
   method: string
   path: RegExp
   needsKey?: boolean
-  /** Changes data. Allowed from Backstep's own pages, or with the key. */
+  /** Changes data. Allowed from Clearun's own pages, or with the key. */
   changes?: boolean
   /** The result is sent as JSON. Return undefined after answering directly. */
   handle: (call: Call) => unknown
@@ -55,7 +55,7 @@ function hasKey(req: IncomingMessage, key: string): boolean {
 /** Stops other websites from reaching this server through the user's browser. */
 function checkCaller(req: IncomingMessage, isApi: boolean): void {
   const host = req.headers.host ?? ''
-  if (!localNames.has(host.replace(/:\d+$/, ''))) throw new HttpError(403, 'Open Backstep using 127.0.0.1 or localhost.')
+  if (!localNames.has(host.replace(/:\d+$/, ''))) throw new HttpError(403, 'Open Clearun using 127.0.0.1 or localhost.')
   const { origin } = req.headers
   if (origin !== undefined && origin !== `http://${host}`) throw new HttpError(403, 'Requests from other websites are not allowed.')
   const site = req.headers['sec-fetch-site']
@@ -106,7 +106,7 @@ const MAX_IMPORT = 200_000_000
 function routes(deps: AppDeps): Route[] {
   const { db } = deps
   const dataDir = () => {
-    if (deps.dataDir === undefined) throw new HttpError(400, 'Backstep was started without a data folder.')
+    if (deps.dataDir === undefined) throw new HttpError(400, 'Clearun was started without a data folder.')
     return deps.dataDir
   }
   const settings = () => ({ prices: readPrices(db), keep_days: readKeepDays(db) })
@@ -166,7 +166,7 @@ function routes(deps: AppDeps): Route[] {
     {
       method: 'GET', path: /^\/api\/export$/,
       handle: ({ res, query }) => {
-        const name = `backstep-${fileTime()}.json`
+        const name = `clearun-${fileTime()}.json`
         res.setHeader('content-disposition', `attachment; filename="${name}"`)
         return exportRuns(db, (text(query, 'ids') ?? '').split(','))
       },
@@ -215,7 +215,7 @@ function routes(deps: AppDeps): Route[] {
       handle: () => {
         const folder = join(dataDir(), 'backups')
         mkdirSync(folder, { recursive: true })
-        const path = join(folder, `backstep-${fileTime()}.db`)
+        const path = join(folder, `clearun-${fileTime()}.db`)
         backupTo(db, path)
         return { path, bytes: statSync(path).size }
       },
@@ -247,9 +247,9 @@ export function createApp(deps: AppDeps): Server {
     if (!matches.length) throw new HttpError(404, 'This address does not exist.')
     const route = matches.find((r) => r.method === req.method)
     if (!route) throw new HttpError(405, `This address only supports ${matches.map((r) => r.method).join(', ')}.`)
-    if (route.needsKey && !hasKey(req, deps.key)) throw new HttpError(401, 'The Backstep key is missing or wrong.')
+    if (route.needsKey && !hasKey(req, deps.key)) throw new HttpError(401, 'The Clearun key is missing or wrong.')
     // Browsers always say which page sends a change, and checkCaller has already refused other pages.
-    if (route.changes && req.headers.origin === undefined && !hasKey(req, deps.key)) throw new HttpError(403, 'Changes need the Backstep key.')
+    if (route.changes && req.headers.origin === undefined && !hasKey(req, deps.key)) throw new HttpError(403, 'Changes need the Clearun key.')
 
     let params: string[]
     try {
@@ -273,7 +273,7 @@ export function createApp(deps: AppDeps): Server {
         res.setHeader('connection', 'close')
         req.resume()
       }
-      sendJson(res, known?.status ?? 500, { error: known?.message ?? 'Something went wrong. See the Backstep window for details.' })
+      sendJson(res, known?.status ?? 500, { error: known?.message ?? 'Something went wrong. See the Clearun window for details.' })
     })
   })
 }

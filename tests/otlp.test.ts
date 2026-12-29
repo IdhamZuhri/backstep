@@ -19,8 +19,8 @@ const one = (attributes: Record<string, unknown>, over: Partial<OtlpSpan> = {}) 
 
 test('step type rules', () => {
   const cases: [Record<string, unknown>, string, string][] = [
-    [{ 'backstep.type': 'search' }, 'x', 'search'],
-    [{ 'backstep.type': 'nonsense' }, 'x', 'other'],
+    [{ 'clearun.type': 'search' }, 'x', 'search'],
+    [{ 'clearun.type': 'nonsense' }, 'x', 'other'],
     [{ 'openinference.span.kind': 'LLM' }, 'x', 'model'],
     [{ 'openinference.span.kind': 'TOOL' }, 'x', 'tool'],
     [{ 'openinference.span.kind': 'RETRIEVER' }, 'x', 'search'],
@@ -39,9 +39,9 @@ test('step type rules', () => {
 })
 
 test('step type rules apply in order', () => {
-  const all = { 'backstep.type': 'search', 'openinference.span.kind': 'AGENT', 'gen_ai.operation.name': 'execute_tool', 'gen_ai.request.model': 'm' }
+  const all = { 'clearun.type': 'search', 'openinference.span.kind': 'AGENT', 'gen_ai.operation.name': 'execute_tool', 'gen_ai.request.model': 'm' }
   assert.equal(stepType(span(all)), 'search')
-  const { 'backstep.type': _a, ...second } = all
+  const { 'clearun.type': _a, ...second } = all
   assert.equal(stepType(span(second)), 'agent')
   const { 'openinference.span.kind': _b, ...third } = second
   assert.equal(stepType(span(third)), 'tool')
@@ -49,8 +49,8 @@ test('step type rules apply in order', () => {
 
 test('field rules, first present wins', () => {
   const rules: Record<string, string[]> = {
-    input: ['backstep.input', 'gen_ai.input.messages', 'gen_ai.tool.call.arguments', 'gen_ai.retrieval.query.text', 'input.value', 'gen_ai.prompt'],
-    output: ['backstep.output', 'gen_ai.output.messages', 'gen_ai.tool.call.result', 'gen_ai.retrieval.documents', 'output.value', 'gen_ai.completion'],
+    input: ['clearun.input', 'gen_ai.input.messages', 'gen_ai.tool.call.arguments', 'gen_ai.retrieval.query.text', 'input.value', 'gen_ai.prompt'],
+    output: ['clearun.output', 'gen_ai.output.messages', 'gen_ai.tool.call.result', 'gen_ai.retrieval.documents', 'output.value', 'gen_ai.completion'],
     model: ['gen_ai.response.model', 'gen_ai.request.model', 'llm.model_name'],
     provider: ['gen_ai.provider.name', 'gen_ai.system'],
   }

@@ -162,7 +162,7 @@ test('export, delete, import gives the same run', () => {
   assert.deepEqual(strip('a'), original)
   assert.equal(listRuns(db, {}, NOW).runs.length, 3)
 
-  assert.throws(() => importRuns(db, { format: 'other/1', runs: [], steps: [] }), /Backstep export/)
+  assert.throws(() => importRuns(db, { format: 'other/1', runs: [], steps: [] }), /Clearun export/)
   assert.equal(deleteRuns(db, { before_us: NOW }), 0)
   assert.equal(deleteRuns(db, { before_us: NOW + 1 }), 3)
 })
@@ -189,7 +189,7 @@ test('addresses', async () => {
   assert.equal((await send(app.port, 'POST', '/api/export', origin, many)).text, file.text)
   assert.equal((await send(app.port, 'POST', '/api/export', origin, '{"ids":5}')).status, 400)
   assert.equal((await send(app.port, 'POST', '/api/export', { origin: 'https://evil.example' }, many)).status, 403)
-  assert.match(String(file.headers['content-disposition']), /attachment; filename="backstep-.*\.json"/)
+  assert.match(String(file.headers['content-disposition']), /attachment; filename="clearun-.*\.json"/)
 
   const change = (method: string, path: string, body: unknown, headers: Record<string, string> = origin) =>
     send(app.port, method, path, headers, typeof body === 'string' ? body : JSON.stringify(body))

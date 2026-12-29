@@ -12,8 +12,8 @@ const RUNS = 5000
 const STEPS = 20
 
 test('5,000 runs with 100,000 steps: every page loads in under a second', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'backstep-scale-'))
-  const db = openDb(join(dir, 'backstep.db'))
+  const dir = mkdtempSync(join(tmpdir(), 'clearun-scale-'))
+  const db = openDb(join(dir, 'clearun.db'))
   t.after(() => {
     db.close()
     rmSync(dir, { recursive: true, force: true })

@@ -106,7 +106,7 @@ export function Runs({ agents }: { agents: AgentInfo[] | undefined }) {
     setConfirming(false)
     first.reload()
   })
-  const saveFile = () => attempt(() => download('/api/export', { ids: [...selected] }, `backstep-${plural(selected.size, 'run').replace(' ', '-')}.json`))
+  const saveFile = () => attempt(() => download('/api/export', { ids: [...selected] }, `clearun-${plural(selected.size, 'run').replace(' ', '-')}.json`))
   const toggle = (id: string) => setSelected((old) => {
     const next = new Set(old)
     if (!next.delete(id)) next.add(id)

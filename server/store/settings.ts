@@ -60,7 +60,7 @@ export function keepClean(db: DatabaseSync): () => void {
     try {
       deleteOldRuns(db)
     } catch (error) {
-      console.error('Could not delete old runs. Backstep will try again tomorrow.', error)
+      console.error('Could not delete old runs. Clearun will try again tomorrow.', error)
     }
   }
   clean()

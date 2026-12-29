@@ -15,7 +15,7 @@ const run = (id: string, daysOld = 0) => {
   return { id, agent: 'a', name: 'answer', status: 'ok' as const, start_us, end_us: start_us + 1000 }
 }
 const folder = (t: TestContext) => {
-  const dir = mkdtempSync(join(tmpdir(), 'backstep settings '))
+  const dir = mkdtempSync(join(tmpdir(), 'clearun settings '))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   return dir
 }
@@ -129,7 +129,7 @@ test('a backup can be opened and has the same runs', async (t) => {
   copy.close()
 })
 
-test('settings changes need the key when they do not come from a Backstep page', async (t) => {
+test('settings changes need the key when they do not come from a Clearun page', async (t) => {
   const { port } = await open(t)
   for (const [method, path] of [['PUT', '/api/settings'], ['POST', '/api/settings/key'], ['POST', '/api/backup']] as const) {
     assert.equal((await send(port, method, path, {}, '{}')).status, 403, path)

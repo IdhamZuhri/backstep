@@ -114,7 +114,7 @@ function readFields(attributes: Fields) {
     return attributes[name]
   }
   const found = Object.fromEntries(Object.entries(fieldNames).map(([field, names]) => [field, take(names)])) as Record<keyof typeof fieldNames, unknown>
-  delete rest['backstep.type']
+  delete rest['clearun.type']
   return { found, rest }
 }
 

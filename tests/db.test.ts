@@ -8,7 +8,7 @@ import { loadConfig } from '../server/config.ts'
 import { migrations, openDb } from '../server/store/db.ts'
 import { getRun, listRuns } from '../server/store/read.ts'
 
-const root = mkdtempSync(join(tmpdir(), 'backstep db '))
+const root = mkdtempSync(join(tmpdir(), 'clearun db '))
 after(() => rmSync(root, { recursive: true, force: true }))
 
 const pragma = (db: DatabaseSync, name: string) =>
@@ -36,7 +36,7 @@ test('refuses a newer database', () => {
   const db = new DatabaseSync(path)
   db.exec('pragma user_version = 999')
   db.close()
-  assert.throws(() => openDb(path), /newer version of Backstep/)
+  assert.throws(() => openDb(path), /newer version of Clearun/)
 })
 
 test('backs up before upgrade', () => {
@@ -55,7 +55,7 @@ test('a brand new database needs no backup', () => {
 })
 
 test('key is created once', () => {
-  delete process.env.BACKSTEP_PORT
+  delete process.env.CLEARUN_PORT
   const dir = join(root, 'config')
   const first = loadConfig(dir)
   assert.match(first.key, /^[A-Za-z0-9_-]{43}$/)

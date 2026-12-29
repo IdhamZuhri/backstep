@@ -12,14 +12,14 @@ export function Connect() {
   const [kind, setKind] = useState<(typeof kinds)[number][0]>('python')
   if (!data) return null
 
-  const variables = [setVariable('BACKSTEP_URL', data.url), setVariable('BACKSTEP_KEY', data.key)].join('\n')
+  const variables = [setVariable('CLEARUN_URL', data.url), setVariable('CLEARUN_KEY', data.key)].join('\n')
   const steps: Record<typeof kind, [string, string][]> = {
     python: [
-      ['Copy kits/python/backstep.py into your agent\'s folder, then add this to your code:', 'from backstep import trace, step\n\n@trace(agent="my-agent", version="1.0")\ndef answer(question):\n    with step("search", type="tool", input=question) as s:\n        s.output = search(question)\n    return reply(s.output)'],
+      ['Copy kits/python/clearun.py into your agent\'s folder, then add this to your code:', 'from clearun import trace, step\n\n@trace(agent="my-agent", version="1.0")\ndef answer(question):\n    with step("search", type="tool", input=question) as s:\n        s.output = search(question)\n    return reply(s.output)'],
       ['In the terminal where you start your agent, set these first:', variables],
     ],
     javascript: [
-      ['Copy kits/js/backstep.ts into your agent\'s folder, then add this to your code:', "import { trace, step } from './backstep.ts'\n\nconst answer = trace({ agent: 'my-agent', version: '1.0' }, async (question) => {\n  const found = await step('search', { type: 'tool', input: question }, () => search(question))\n  return reply(found)\n})"],
+      ['Copy kits/js/clearun.ts into your agent\'s folder, then add this to your code:', "import { trace, step } from './clearun.ts'\n\nconst answer = trace({ agent: 'my-agent', version: '1.0' }, async (question) => {\n  const found = await step('search', { type: 'tool', input: question }, () => search(question))\n  return reply(found)\n})"],
       ['In the terminal where you start your agent, set these first:', variables],
     ],
     otel: [
@@ -30,7 +30,7 @@ export function Connect() {
       ].join('\n')],
     ],
     sample: [
-      ['Open a terminal in the Backstep folder and run this. It uses fake shop data and needs no AI model:', `${variables}\npython examples/shop-agent/agent.py "Can I return order 1042?"`],
+      ['Open a terminal in the Clearun folder and run this. It uses fake shop data and needs no AI model:', `${variables}\npython examples/shop-agent/agent.py "Can I return order 1042?"`],
     ],
   }
 

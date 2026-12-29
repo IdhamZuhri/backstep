@@ -22,23 +22,23 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "kits" / "python"))
-import backstep  # noqa: E402
-from backstep import flush, step, trace  # noqa: E402
+import clearun  # noqa: E402
+from clearun import flush, step, trace  # noqa: E402
 
 
 class Server:
     def __init__(self, data, port=0):
-        env = {**os.environ, "BACKSTEP_DATA": data, "BACKSTEP_PORT": str(port)}
+        env = {**os.environ, "CLEARUN_DATA": data, "CLEARUN_PORT": str(port)}
         command = ["node", "--disable-warning=ExperimentalWarning", "server/main.ts"]
         self.process = subprocess.Popen(command, cwd=ROOT, env=env, stdout=subprocess.PIPE, encoding="utf-8")
         text = ""
         while "Ctrl+C" not in text:
             line = self.process.stdout.readline()
             if not line:
-                raise RuntimeError("Backstep did not start: " + text)
+                raise RuntimeError("Clearun did not start: " + text)
             text += line
-        self.url = re.search(r"BACKSTEP_URL=(\S+)", text)[1]
-        self.key = re.search(r"BACKSTEP_KEY=(\S+)", text)[1]
+        self.url = re.search(r"CLEARUN_URL=(\S+)", text)[1]
+        self.key = re.search(r"CLEARUN_KEY=(\S+)", text)[1]
 
     def stop(self):
         self.process.kill()
@@ -49,9 +49,9 @@ class Server:
 class KitTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.folder = tempfile.TemporaryDirectory(prefix="backstep kit ", ignore_cleanup_errors=True)
+        cls.folder = tempfile.TemporaryDirectory(prefix="clearun kit ", ignore_cleanup_errors=True)
         cls.server = Server(cls.folder.name)
-        backstep.configure(url=cls.server.url, key=cls.server.key, agent="shop", version="1.2")
+        clearun.configure(url=cls.server.url, key=cls.server.key, agent="shop", version="1.2")
 
     @classmethod
     def tearDownClass(cls):
@@ -61,7 +61,7 @@ class KitTest(unittest.TestCase):
     def runs(self, name, url=None):
         """Every recorded run with this name, oldest first."""
         flush()
-        with contextlib.closing(sqlite3.connect(Path(self.folder.name) / "backstep.db")) as db:
+        with contextlib.closing(sqlite3.connect(Path(self.folder.name) / "clearun.db")) as db:
             ids = [row[0] for row in db.execute("select id from runs where name = ? order by start_us", [name])]
         return [json.load(urllib.request.urlopen(f"{url or self.server.url}/api/runs/{i}")) for i in ids]
 
@@ -178,7 +178,7 @@ class KitTest(unittest.TestCase):
         stream = words(3)
         next(stream)
         stream.close()
-        self.assertIsNone(backstep._active.get())
+        self.assertIsNone(clearun._active.get())
         self.assertEqual(self.runs("stream")[-1]["run"]["output"], [0])
 
     def test_async_generators(self):
@@ -255,7 +255,7 @@ class KitTest(unittest.TestCase):
             s.output = 1
             s.set("a", 1)
 
-    def test_the_agent_works_while_backstep_is_off(self):
+    def test_the_agent_works_while_clearun_is_off(self):
         with socket.socket() as free:
             free.bind(("127.0.0.1", 0))
             port = free.getsockname()[1]
@@ -266,7 +266,7 @@ class KitTest(unittest.TestCase):
                 return "fine"
 
         flush()
-        backstep.configure(url=f"http://127.0.0.1:{port}")
+        clearun.configure(url=f"http://127.0.0.1:{port}")
         messages = io.StringIO()
         try:
             with contextlib.redirect_stderr(messages):
@@ -276,9 +276,9 @@ class KitTest(unittest.TestCase):
                 flush(5)
                 work()
                 flush(5)
-            self.assertEqual(messages.getvalue().count("Backstep:"), 1)
+            self.assertEqual(messages.getvalue().count("Clearun:"), 1)
         finally:
-            backstep.configure(url=self.server.url)
+            clearun.configure(url=self.server.url)
         found = self.runs("offline")
         self.assertEqual([[f["run"]["status"], f["run"]["step_count"]] for f in found], [["ok", 2], ["ok", 2]])
 
@@ -437,14 +437,14 @@ class KitTest(unittest.TestCase):
         code = textwrap.dedent(f"""
             import sys
             sys.path.insert(0, {str(ROOT / 'kits' / 'python')!r})
-            from backstep import trace, step
+            from clearun import trace, step
             @trace(name={name!r})
             def work():
                 with step("one"):
                     {ending}
             work()
         """)
-        env = {**os.environ, "BACKSTEP_URL": self.server.url, "BACKSTEP_KEY": self.server.key}
+        env = {**os.environ, "CLEARUN_URL": self.server.url, "CLEARUN_KEY": self.server.key}
         return subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=30)
 
     def test_a_short_script_still_delivers(self):

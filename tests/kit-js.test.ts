@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
-import { configure, flush, step, trace } from '../kits/js/backstep.ts'
+import { configure, flush, step, trace } from '../kits/js/clearun.ts'
 import { getRun } from '../server/store/read.ts'
 import { KEY, startApp } from './helpers.ts'
 
@@ -124,7 +124,7 @@ test('step outside trace just runs', async () => {
   assert.equal(await step('alone', {}, async () => 5), 5)
 })
 
-test('the agent works while Backstep is off, and catches up later', async (t) => {
+test('the agent works while Clearun is off, and catches up later', async (t) => {
   const warnings = t.mock.method(console, 'warn', () => {})
   const unhandled: unknown[] = []
   const note = (reason: unknown) => void unhandled.push(reason)
@@ -152,12 +152,12 @@ test('the agent works while Backstep is off, and catches up later', async (t) =>
 })
 
 test('a script that ends right after its run still delivers it', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'backstep kit '))
+  const dir = mkdtempSync(join(tmpdir(), 'clearun kit '))
   try {
     const file = join(dir, 'agent.mjs')
-    const kit = pathToFileURL(join(import.meta.dirname, '../kits/js/backstep.ts')).href
+    const kit = pathToFileURL(join(import.meta.dirname, '../kits/js/clearun.ts')).href
     writeFileSync(file, `import { trace, step } from ${JSON.stringify(kit)}\nawait trace({ name: 'short' }, () => step('one', {}, async () => 1))()\n`)
-    const child = spawn(process.execPath, [file], { env: { ...process.env, BACKSTEP_URL: app.url, BACKSTEP_KEY: KEY }, stdio: 'inherit' })
+    const child = spawn(process.execPath, [file], { env: { ...process.env, CLEARUN_URL: app.url, CLEARUN_KEY: KEY }, stdio: 'inherit' })
     assert.equal(await new Promise((done) => child.once('close', done)), 0)
     assert.equal(runsNamed('short')[0]!.run.step_count, 2)
     assert.equal(runsNamed('short')[0]!.run.status, 'ok')
@@ -167,10 +167,10 @@ test('a script that ends right after its run still delivers it', async () => {
 })
 
 test('a script that crashes or calls process.exit still delivers its run', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'backstep crash '))
+  const dir = mkdtempSync(join(tmpdir(), 'clearun crash '))
   const file = join(dir, 'agent.ts')
   writeFileSync(file, `
-    import { trace, step } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, '../kits/js/backstep.ts')).href)}
+    import { trace, step } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, '../kits/js/clearun.ts')).href)}
     const [name, wait] = process.argv.slice(2)
     const answer = trace({ name }, async () => {
       await step('look', { type: 'tool' }, () => new Promise((done) => setTimeout(() => done(1), Number(wait))))
@@ -180,7 +180,7 @@ test('a script that crashes or calls process.exit still delivers its run', async
     else await answer()
   `)
   const start = (url: string, ...args: string[]) => new Promise<number | null>((done) => {
-    spawn(process.execPath, [file, ...args], { env: { ...process.env, BACKSTEP_URL: url, BACKSTEP_KEY: KEY }, stdio: 'ignore' }).on('exit', done)
+    spawn(process.execPath, [file, ...args], { env: { ...process.env, CLEARUN_URL: url, CLEARUN_KEY: KEY }, stdio: 'ignore' }).on('exit', done)
   })
   try {
     const codes = await Promise.all([start(app.url, 'crash-now', '0'), start(app.url, 'crash-later', '300'), start(app.url, 'exit-now', '0'), start(app.url, 'exit-later', '300')])
@@ -189,7 +189,7 @@ test('a script that crashes or calls process.exit still delivers its run', async
       const found = runsNamed(name)
       assert.deepEqual([found.length, found[0]?.run.status, found[0]?.run.error, found[0]?.run.step_count], [1, 'error', 'Error: broke', 2], name)
     }
-    // With Backstep closed, the script still ends soon and with its own code.
+    // With Clearun closed, the script still ends soon and with its own code.
     const started = performance.now()
     assert.equal(await start('http://127.0.0.1:9', 'crash-now', '0'), 1)
     assert.ok(performance.now() - started < 5000)
@@ -248,17 +248,17 @@ test('steps of a working run are already nested', async () => {
 })
 
 test('many large steps are delivered after process.exit', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'backstep exit '))
+  const dir = mkdtempSync(join(tmpdir(), 'clearun exit '))
   const file = join(dir, 'agent.ts')
   writeFileSync(file, `
-    import { trace, step } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, '../kits/js/backstep.ts')).href)}
+    import { trace, step } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, '../kits/js/clearun.ts')).href)}
     await trace({ name: 'exit-large' }, async () => {
       for (let i = 0; i < 30; i++) await step('big', {}, async () => 'x'.repeat(900_000))
     })()
     process.exit(0)
   `)
   try {
-    const child = spawn(process.execPath, [file], { env: { ...process.env, BACKSTEP_URL: app.url, BACKSTEP_KEY: KEY }, stdio: 'ignore' })
+    const child = spawn(process.execPath, [file], { env: { ...process.env, CLEARUN_URL: app.url, CLEARUN_KEY: KEY }, stdio: 'ignore' })
     await new Promise((done) => child.once('exit', done))
     assert.deepEqual([runsNamed('exit-large')[0]?.run.status, runsNamed('exit-large')[0]?.run.step_count], ['ok', 31])
   } finally {

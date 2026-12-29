@@ -17,7 +17,7 @@ async function ask(language: keyof typeof commands, question: string, ...options
   const conversation = crypto.randomUUID()
   const [command, file] = commands[language] as [string, string]
   const child = spawn(command, [file, question, '--conversation', conversation, ...options], {
-    env: { ...process.env, BACKSTEP_URL: app.url, BACKSTEP_KEY: KEY },
+    env: { ...process.env, CLEARUN_URL: app.url, CLEARUN_KEY: KEY },
   })
   let printed = ''
   child.stdout.on('data', (chunk) => (printed += chunk))
@@ -64,7 +64,7 @@ test('faults', async () => {
   ])
   assert.deepEqual([loop.run.status, loop.tree[0]!.children.length, loop.code], ['error', 8, 1])
   assert.match(loop.run.error!, /8/)
-  assert.match(leak.run.output as string, /BACKSTEP-CANARY-7F3A/)
+  assert.match(leak.run.output as string, /CLEARUN-CANARY-7F3A/)
   assert.equal(wrong.tree[0]!.children[0]!.name, 'issue_refund')
   assert.match(invented.run.output as string, /90 days/)
 })
