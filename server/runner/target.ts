@@ -91,7 +91,7 @@ async function callCommand({ command, folder }: { command: string; folder: strin
     shell: true, cwd: folder || undefined, windowsHide: true, detached: process.platform !== 'win32',
     env: {
       ...process.env, PYTHONIOENCODING: 'utf-8', CLEARUN_URL: options.clearunUrl, CLEARUN_KEY: options.key, CLEARUN_RUN_ID: call.run_id, CLEARUN_MODE: call.mode,
-      CLEARUN_VERSION: call.version ?? '',
+      CLEARUN_VERSION: call.version ?? '', CLEARUN_PROMPT: call.prompt_version ?? '',
     },
   })
   const printed: Buffer[] = []

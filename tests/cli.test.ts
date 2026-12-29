@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after, before, test } from 'node:test'
 import { getTestSet, listTestSets, saveTarget, saveTestSet } from '../server/store/evals.ts'
+import { savePrompt } from '../server/store/prompts.ts'
 import type { ExperimentDetail } from '../server/types.ts'
 import { KEY, send, startApp } from './helpers.ts'
 
@@ -74,6 +75,15 @@ test('examples that nobody judged are not accepted, unless you allow it', async 
   assert.equal(strict.code, 2, strict.printed)
   assert.match(strict.printed, /1 example .*--allow-unsure/)
   assert.equal((await cli('Partly', '--repeats', '1', '--allow-unsure')).code, 0)
+})
+
+test('a test of a prompt that the agent never used is not accepted', async () => {
+  useAgent('node examples/shop-agent/agent.ts')
+  savePrompt(app.db, { name: 'other', text: 'x' })
+  const { code, printed } = await cli('shop support', '--repeats', '1', '--parallel', '4', '--prompt', 'other@1')
+  assert.equal(code, 2, printed)
+  assert.match(printed, /did not use other@1/)
+  assert.match((await cli('shop support', '--prompt', 'other@5')).printed, /no other@5/)
 })
 
 test('when nothing could be tested the exit code is 2', async () => {

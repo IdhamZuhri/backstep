@@ -9,7 +9,7 @@ import { parseArgs } from 'node:util'
 import { loadConfig } from './config.ts'
 import type { Comparison, ExperimentDetail, ExperimentSummary, TestSetSummary } from './types.ts'
 
-const USAGE = 'Usage: npm run evals -- "<test set>" [--agent-version 1.1] [--min 90] [--repeats 3] [--parallel 1] [--compare-with <experiment id>] [--allow-unsure]'
+const USAGE = 'Usage: npm run evals -- "<test set>" [--agent-version 1.1] [--prompt support@3] [--min 90] [--repeats 3] [--parallel 1] [--compare-with <experiment id>] [--allow-unsure]'
 
 function fail(message: string): never {
   console.error(message)
@@ -20,7 +20,7 @@ function readOptions() {
   try {
     const { values, positionals } = parseArgs({
       allowPositionals: true,
-      options: { 'agent-version': { type: 'string' }, min: { type: 'string' }, repeats: { type: 'string' }, parallel: { type: 'string' }, 'compare-with': { type: 'string' }, 'allow-unsure': { type: 'boolean' } },
+      options: { 'agent-version': { type: 'string' }, prompt: { type: 'string' }, min: { type: 'string' }, repeats: { type: 'string' }, parallel: { type: 'string' }, 'compare-with': { type: 'string' }, 'allow-unsure': { type: 'boolean' } },
     })
     const number = (name: 'min' | 'repeats' | 'parallel', other: number) => {
       const value = values[name] === undefined ? other : Number(values[name])
@@ -28,7 +28,7 @@ function readOptions() {
       return value
     }
     if (positionals.length !== 1) throw new Error('Give the name of one test set.')
-    return { name: positionals[0]!, version: values['agent-version'], min: number('min', 100), repeats: number('repeats', 3), parallel: number('parallel', 1), before: values['compare-with'], allowUnsure: values['allow-unsure'] }
+    return { name: positionals[0]!, version: values['agent-version'], prompt: values.prompt, min: number('min', 100), repeats: number('repeats', 3), parallel: number('parallel', 1), before: values['compare-with'], allowUnsure: values['allow-unsure'] }
   } catch (error) {
     return fail(`${(error as Error).message}\n${USAGE}`)
   }
@@ -58,7 +58,7 @@ const wanted = sets.filter((s) => s.name.toLowerCase() === options.name.toLowerC
 if (!wanted.length) fail(`There is no test set called "${options.name}". ${sets.length ? `You have: ${sets.map((s) => s.name).join(', ')}` : 'Make one on the Tests page.'}`)
 if (wanted.length > 1) fail(`There are ${wanted.length} test sets called "${options.name}". Rename one of them first.`)
 
-const { id } = await api<{ id: string }>('POST', '/api/experiments', { set_id: wanted[0]!.id, version: options.version, repeats: options.repeats, parallel: options.parallel })
+const { id } = await api<{ id: string }>('POST', '/api/experiments', { set_id: wanted[0]!.id, version: options.version, prompt: options.prompt, repeats: options.repeats, parallel: options.parallel })
 let state: ExperimentSummary | undefined
 let shown = -1
 do {
@@ -69,7 +69,7 @@ do {
 } while (state.status === 'waiting' || state.status === 'running')
 if (process.stdout.isTTY) console.log()
 
-const { score, items, status } = await api<ExperimentDetail>('GET', `/api/experiments/${id}`)
+const { score, items, status, prompt_missed } = await api<ExperimentDetail>('GET', `/api/experiments/${id}`)
 const printed = new Set<string>()
 for (const item of items) {
   if (item.verdict !== 'fail' || printed.has(item.example_id)) continue
@@ -86,6 +86,7 @@ if (options.before) {
   worse = result === 'worse'
 }
 if (status === 'stopped') fail('The experiment was stopped before it finished.')
+if (prompt_missed) fail(`The agent did not use ${options.prompt} for ${prompt_missed} of its answers, so this says nothing about it. Does your code call prompt() with this name?`)
 if (score.rate === null) fail('Nothing could be judged, so this is not a pass.')
 // A little room, because 0.58 * 100 is just under 58 for a computer.
 if (score.rate * 100 < options.min - 1e-9 || worse) process.exitCode = 1

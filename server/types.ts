@@ -207,6 +207,8 @@ export interface Experiment {
   set_name: string
   agent: string
   version: string | null
+  /** The prompt version that was tested, such as support@3. null means whatever was live. */
+  prompt: string | null
   note: string
   status: 'waiting' | 'running' | 'done' | 'stopped'
   repeats: number
@@ -242,7 +244,14 @@ export interface Score {
 }
 
 export type ExperimentSummary = Experiment & { done: number; score: Omit<Score, 'examples'> }
-export type ExperimentDetail = Experiment & { items: ExperimentItem[]; score: Score }
+export type ExperimentDetail = Experiment & {
+  items: ExperimentItem[]
+  score: Score
+  /** What the runs really used. */
+  prompts_used: { ref: string; runs: number }[]
+  /** Answers that came without the prompt version that was being tested. */
+  prompt_missed: number
+}
 
 interface ComparedSide {
   passes: number

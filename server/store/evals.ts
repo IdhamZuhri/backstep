@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util'
 import type { DatabaseSync } from 'node:sqlite'
 import { readRule, type Check, type CheckRule, type Outcome } from '../checks/types.ts'
 import { InputError } from '../ingest/native.ts'
+import { readRef } from '../prompts/text.ts'
 import { score } from '../runner/score.ts'
 import type { Example, Experiment, ExperimentDetail, ExperimentItem, ExperimentSummary, JudgeAccuracy, Rating, ResultRow, Target, TestSet, TestSetSummary } from '../types.ts'
 import { transaction } from './db.ts'
@@ -283,7 +284,13 @@ export function getExperiment(db: DatabaseSync, id: string): ExperimentDetail | 
   const row = db.prepare('select * from experiments where id = ?').get(id)
   if (!row) return null
   const items = db.prepare('select * from experiment_items where experiment_id = ? order by position, repeat').all(id).map(toItem)
-  return { ...(row as unknown as Experiment), items, score: score(items) }
+  const prompts_used = db.prepare(`select name || '@' || version as ref, count(*) as runs from run_prompts where run_id in (select run_id from experiment_items where experiment_id = ?)
+    group by name, version order by name, version`).all(id).map((used) => ({ ...used })) as { ref: string; runs: number }[]
+  const asked = readRef(String(row.prompt ?? ''))
+  // An agent that failed may not have come far enough to ask for its prompt.
+  const missed = asked && db.prepare(`select count(*) as n from experiment_items where experiment_id = ? and status = 'done' and error is null
+    and run_id not in (select run_id from run_prompts where name = ? and version = ?)`).get(id, asked.name, asked.version)
+  return { ...(row as unknown as Experiment), items, score: score(items), prompts_used, prompt_missed: missed ? Number(missed.n) : 0 }
 }
 
 /** Newest first. */

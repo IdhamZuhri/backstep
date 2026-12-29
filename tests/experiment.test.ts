@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -216,4 +217,49 @@ test('closing Clearun also ends an agent that is only being tried', async () => 
     await trying
     await other.close()
   }
+})
+
+test('a version is tested while another one stays live', async () => {
+  writeFileSync(join(folder, 'prompted.ts'), `
+import { prompt, serve, trace } from ${JSON.stringify(pathToFileURL(resolve('kits/js/clearun.ts')).href)}
+const port = Number(process.argv[2])
+await serve(trace({ agent: 'x' }, async (q: string) => {
+  if (q === 'crash') throw new Error('stok habis')
+  if (q === 'ignores') return 'jawapan'
+  if (q === 'slow') await new Promise((done) => setTimeout(done, 700))
+  return prompt('reply', { default: 'asal {{q}}', variables: { q } })
+}), port ? { port } : {})`)
+  process.env.CLEARUN_CACHE = join(folder, 'copies')
+  for (const text of ['jawapan satu {{q}}', 'jawapan dua {{q}}']) await ok('PUT', '/api/prompts', { name: 'reply', text })
+  await ok('PUT', '/api/prompts/reply/live', { version: 1 })
+
+  const set = await makeSet('prompted', ['hai', 'crash', 'ignores'], 'prompted.ts')
+  const e = await finished(await start(set.id, { prompt: 'reply@2', parallel: 3 }))
+  const answer = async (i: number) => (await ok('GET', `/api/runs/${e.items[i]!.run_id}`)).run
+  assert.deepEqual([(await answer(0)).output, (await answer(0)).prompt_version], ['jawapan dua hai', 'reply@2'])
+  assert.deepEqual([e.prompt, e.prompts_used, e.prompt_missed], ['reply@2', [{ ref: 'reply@2', runs: 1 }], 1])
+  const { live, numbers } = await ok('GET', '/api/prompts/reply')
+  assert.deepEqual([live, numbers[0].tests.map((t: { id: string }) => t.id), numbers[1].tests], [1, [e.id], []])
+
+  // By web address, with an agent that stays running.
+  const agent = spawn(process.execPath, ['prompted.ts', '4791'], { cwd: folder, env: { ...process.env, CLEARUN_URL: app.url, CLEARUN_KEY: KEY } })
+  try {
+    await new Promise((done) => agent.stderr.once('data', done))
+    const other = await ok('PUT', '/api/test-sets', { name: 'address', agent: 'address', examples: [{ input: 'hai', checks: [answers] }] })
+    await ok('PUT', '/api/targets/address', { kind: 'address', url: 'http://127.0.0.1:4791' })
+    const f = await finished(await start(other.id, { prompt: 'reply@2' }))
+    assert.deepEqual([f.prompts_used, f.prompt_missed], [[{ ref: 'reply@2', runs: 1 }], 0])
+  } finally {
+    agent.kill()
+  }
+
+  for (const prompt of ['reply@9', 'nothing@1', 'reply', 5]) assert.equal((await call('POST', '/api/experiments', { set_id: set.id, prompt })).status, 400)
+
+  // The live version changes in the middle.
+  const both = await ok('PUT', '/api/test-sets', { ...set, examples: ['hai', 'slow'].map((input) => ({ input, checks: [answers] })) })
+  const id = await start(both.id)
+  while ((await read(id)).items[0]!.status !== 'done') await sleep(20)
+  await ok('PUT', '/api/prompts/reply/live', { version: 2 })
+  assert.deepEqual((await finished(id)).prompts_used, [{ ref: 'reply@1', runs: 1 }, { ref: 'reply@2', runs: 1 }])
+  assert.deepEqual((await ok('GET', '/api/prompts/reply')).numbers[1].tests, [], 'a mixed test says nothing about one version')
 })

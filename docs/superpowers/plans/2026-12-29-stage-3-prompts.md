@@ -192,11 +192,11 @@ export function prompt(name: string, options?: PromptOptions): Promise<string>
 
 The order, time limits, copy file and recording are the same as in Task 4, and both kits share the same copy file.
 
-- [ ] **Step 1: Write failing tests:** the cases of Task 4 that apply, plus: a copy saved by the Python kit is read by this kit, and 50 calls at the same time make one request.
-- [ ] **Step 2: Run them.** Expected: FAIL.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run them, then the whole suite.** Expected: PASS.
-- [ ] **Step 5: Commit** `feat: live prompts in the JavaScript kit`.
+- [x] **Step 1: Write failing tests:** the cases of Task 4 that apply, plus: a copy saved by the Python kit is read by this kit, and 50 calls at the same time make one request.
+- [x] **Step 2: Run them.** Expected: FAIL.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run them, then the whole suite.** Expected: PASS.
+- [x] **Step 5: Commit** `feat: live prompts in the JavaScript kit`.
 
 ### Task 6: Test a version before it goes live
 
@@ -204,17 +204,17 @@ The order, time limits, copy file and recording are the same as in Task 4, and b
 
 **Interfaces - Produces:** `ExperimentIn.prompt?: string | null` (`name@3`); `ExperimentSummary.prompt: string | null`; `ExperimentDetail.prompts_used: { ref: string; runs: number }[]` and `prompt_missed: number` (answers whose run did not use the asked version); `CLEARUN_PROMPT` for commands; command line `--prompt support@3`.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
   - an experiment with `prompt: 'reply@2'` while 1 is live: every answer uses version 2, by command and by web address, and 1 stays live
   - an agent that never asks for the prompt: those answers are saved, `prompt_missed` equals their number, and the command line exits with 2 and "did not use reply@2"
   - an agent that crashed before it could fetch is a failed answer and is not counted in `prompt_missed`
   - a version that does not exist is refused before anything starts
   - without a chosen version, changing the live one halfway gives both in `prompts_used`
   - `promptNumbers` lists the experiment under version 2
-- [ ] **Step 2: Run them.** Expected: FAIL.
-- [ ] **Step 3: Implement.** Work out both new fields from `run_prompts`, not from the kits' words.
-- [ ] **Step 4: Run them, then the whole suite.** Expected: PASS.
-- [ ] **Step 5: Commit** `feat: test a prompt version before it goes live`.
+- [x] **Step 2: Run them.** Expected: FAIL.
+- [x] **Step 3: Implement.** Work out both new fields from `run_prompts`, not from the kits' words.
+- [x] **Step 4: Run them, then the whole suite.** Expected: PASS.
+- [x] **Step 5: Commit** `feat: test a prompt version before it goes live`.
 
 ### Task 7: Screens for prompts
 
