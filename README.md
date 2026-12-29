@@ -96,6 +96,7 @@ Built with Node.js, TypeScript, SQLite and React. The server and both kits use n
 
 - [Design](docs/superpowers/specs/2026-12-27-clearun-design.md)
 - [Stage 1 plan](docs/superpowers/plans/2026-12-28-stage-1-tracing.md)
+- [Stage 2 plan](docs/superpowers/plans/2026-12-29-stage-2-evals.md)
 - [Research on existing tools](docs/research/agent-tracing-eval/report.md)
 - [How existing tools work inside](docs/research/how-existing-tools-work.md)
 
