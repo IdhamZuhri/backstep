@@ -48,7 +48,8 @@ async function api<T>(method: string, path: string, body?: unknown): Promise<T> 
   return reply.ok ? result : fail(result.error ?? `Clearun answered with status ${reply.status}.`)
 }
 
-const percent = (rate: number | null) => (rate === null ? '-' : `${Math.floor(rate * 100)}%`)
+/** Rounded like on the pages: only a perfect score is shown as 100%. */
+const percent = (rate: number | null) => (rate === null ? '-' : rate === 1 ? '100%' : `${Math.max(rate > 0 ? 1 : 0, Math.min(99, Math.round(rate * 100)))}%`)
 const line = (value: unknown) => (typeof value === 'string' ? value : JSON.stringify(value)).replaceAll(/\s+/g, ' ').slice(0, 100)
 
 const sets = await api<TestSetSummary[]>('GET', '/api/test-sets')

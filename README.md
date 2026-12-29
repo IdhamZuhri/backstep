@@ -11,6 +11,7 @@ Clearun is a personal toolkit for building better AI agents. It is written from 
 - **Every step of a run:** model calls, tool calls, inputs, outputs, errors, time, tokens and cost, as a tree, a timeline or a graph.
 - **Finding runs:** search in all text, including inside steps, filters by result, version, tag, speed and cost, and an overview of each agent.
 - **Comparing:** two runs side by side with the differences marked, and whole conversations.
+- **Testing:** sets of questions with exact rule checks and a local AI judge, in English and Malay. Run them before and after a change to see what improved, what got worse and why.
 - **Your data:** one SQLite file on your computer, with backup, import, export and optional deletion of old runs.
 
 ## Start
@@ -38,7 +39,26 @@ python examples/shop-agent/agent.py "Can I return order 1042?"
 node examples/shop-agent/agent.ts "Can I return order 1042?"
 ```
 
-With the Python version, add `--fault loop`, `--fault wrong-tool`, `--fault invented-policy` or `--fault leak` to see it go wrong, or `--ollama` to use a real local model through [Ollama](https://ollama.com).
+Add `--fault loop`, `--fault wrong-tool`, `--fault invented-policy` or `--fault leak` to see it go wrong. The Python version also has `--ollama` to use a real local model through [Ollama](https://ollama.com).
+
+## Test your agent
+
+1. Open **Tests** and choose **Load the sample test set**. It has 12 questions, half of them in Malay, and needs no AI model.
+2. Choose **Run tests**, enter version `1.0` and start. Every example passes.
+3. Choose **Run tests** again. Next to the command, choose **Change**, add `--fault invented-policy` at the end and save. Enter version `1.1` and start.
+4. On the result page, choose version 1.0 under **Compare with**. Clearun says the agent got worse, and shows the reason for each failed example.
+
+![Two versions compared: the new one is worse, with the reason for each failed example](docs/images/compare.jpg)
+
+To test your own agent, tell Clearun how to reach it in **Settings**: a command that is started for each question, or an address. Both are one line with the kit: `serve(answer)`. To make a test set, select real runs and choose **Add to test set**.
+
+The same test set can block a bad change from the command line. It exits with 1 if the score is below `--min`, or if it is worse than an earlier result:
+
+```bash
+npm run evals -- "Shop support" --agent-version 1.1 --min 90
+```
+
+**AI judge (optional):** checks on meaning, facts and tone use a model on your own computer. Install [Ollama](https://ollama.com) and run `ollama pull qwen3.5:4b`. In our own test of 60 short cases it was right in 96% of decided cases in English and 93% in Malay, so rate some results yourself on the **Review** page to see how far you can trust it. Without Ollama, these checks say "Not judged" and everything else works.
 
 ## Connect your own agent
 
@@ -73,6 +93,7 @@ Before you start your agent, set `CLEARUN_URL` and `CLEARUN_KEY`. The commands a
 |---|---|---|
 | `CLEARUN_PORT` | Port to use | `4747` |
 | `CLEARUN_DATA` | Folder for the database, key and backups | `data` in the Clearun folder |
+| `OLLAMA_URL` | Address of Ollama | `http://127.0.0.1:11434` |
 
 Clearun only accepts connections from your own computer. Runs can contain private text, so keep the data folder private.
 
@@ -81,8 +102,8 @@ Clearun only accepts connections from your own computer. Runs can contain privat
 | Stage | What it adds | Status |
 |---|---|---|
 | 1. Tracing | Every step, tool call, error, speed and cost; compare two runs | Done |
-| 2. Evals | Rule checks, local AI judge, your own ratings, before/after experiments | Next |
-| 3. Prompts | Versions, playground, side-by-side comparison, undo | Planned |
+| 2. Evals | Rule checks, local AI judge, your own ratings, before/after experiments | Done |
+| 3. Prompts | Versions, playground, side-by-side comparison, undo | Next |
 | 4. Security | Attack tests, risk report, input and output guard, private-data masking | Planned |
 | 5. Monitoring and fixing | Dashboard, alerts, grouped problems, suggested fixes, retesting | Planned |
 

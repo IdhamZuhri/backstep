@@ -101,11 +101,11 @@ Alert rule > Alert            Rating (thumbs, note, corrected answer)
 
 ### Evals
 - **Rule checks (no AI):** exact match, contains, pattern, valid JSON and shape, tool used / not used / in order / with the right values, maximum steps, time or cost, no errors, repeated-loop detection, private data in output.
-- **Meaning check:** similarity to the expected answer, using `nomic-embed-text`.
+- **Meaning check:** the AI judge decides whether the answer means the same as the expected one. Word similarity with `nomic-embed-text` was tried first and dropped: it scored "90 days" and "30 days" as 0.99 alike.
 - **AI judge:** task finished, sticks to the given facts, relevant, follows instructions, tone, and your own written rule, using the local model.
 - **Your rating:** quick review queue with thumbs, note and corrected answer, using keyboard shortcuts.
 - **Judge accuracy:** compares the AI judge with your ratings and shows the agreement percentage.
-- **Experiments:** run a test set against a version, repeat each example (default 3 times, because agents vary), and compare before and after with improved, worse and unstable examples marked.
+- **Experiments:** run a test set against a version, repeat each example (default 3 times, because agents vary), and compare before and after with improved, worse and unstable examples marked. "Better" or "worse" is only said when the difference is larger than chance (a sign test: for example 6 improved and none worse).
 - Command-line run that fails with an error code, so a test set can block a bad change.
 
 ### Prompts
@@ -194,7 +194,8 @@ Style: light and dark themes, labelled menu, one accent colour, and green, amber
 ## 9. Honest limits
 
 - A small local judge makes more mistakes than a large paid model. Rule checks and your ratings are the trusted results; the judge's agreement score shows how far to trust it.
-- Quick test on this PC with `qwen3.5:4b`: 7 of 8 short answers judged correctly, about 1 second each. It wrongly failed "25 days" against a 30-day rule, so numbers and dates should use rule checks where possible. This sample is too small to be a reliability figure.
+- Measured on this PC with `qwen3.5:4b` on 60 new short cases (2026-12-29): in English 26 of 27 decided cases were right (96%) and 3 of 30 unsure; in Malay 27 of 29 (93%) and 1 of 30 unsure. None of 6 planted orders in the answers was obeyed. About 2.3 seconds each on battery. One person wrote and labelled the cases, so real results will differ.
+- In both languages it accepted a wrong Saturday closing time. Use rule checks for times, prices and dates where possible.
 - The first AI check after a break waits about 35 seconds while the model loads. The app shows "Loading local AI" and allows for this.
 - Attack tests find known weaknesses. Passing them does not prove the agent is secure.
 - The graphics card has 6 GB, so AI checks run one at a time and large test sets take a while.

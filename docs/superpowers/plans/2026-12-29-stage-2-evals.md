@@ -316,11 +316,11 @@ v1.0 -> v1.1    Worse: 7 examples got worse and none improved
 
 **Files:** Modify `README.md`, `docs/superpowers/specs/2026-12-27-clearun-design.md` (sections 5 and 9: the meaning check and the measured numbers), this plan. Extend `tests/scale.test.ts`.
 
-- [ ] **Step 1: Write a scale test:** 100 experiments of 100 examples x 3 repeats with 5 results each; the test set page data, one experiment and one comparison each load in under 1 second.
-- [ ] **Step 2: Fresh copy** in a folder with a space, following only the README: load the sample set, run 1.0, run a broken version, and see why it failed.
-- [ ] **Step 3: Update the README** with a short "Test your agent" section and a picture that contains only sample data.
-- [ ] **Step 4: Search the changes for private data and keys** before pushing.
-- [ ] **Step 5: Commit** `docs: complete stage 2`.
+- [x] **Step 1: Write a scale test:** 100 experiments of 100 examples x 3 repeats with 5 results each; the test set page data, one experiment and one comparison each load in under 1 second.
+- [x] **Step 2: Fresh copy** in a folder with a space, following only the README: load the sample set, run 1.0, run a broken version, and see why it failed.
+- [x] **Step 3: Update the README** with a short "Test your agent" section and a picture that contains only sample data.
+- [x] **Step 4: Search the changes for private data and keys** before pushing.
+- [x] **Step 5: Commit** `docs: complete stage 2`.
 
 ## Finished when
 
