@@ -3,6 +3,8 @@ import { privateKinds, type PrivateKind } from './types.ts'
 /** The usual sum that every real card number passes. */
 function isCard(text: string): boolean {
   const digits = text.replace(/\D/g, '')
+  // Cards start with 2 to 6. This leaves out times in milliseconds, which start with 1.
+  if (!/^[2-6]/.test(digits)) return false
   if (digits.length < 13 || digits.length > 19 || /^(\d)\1+$/.test(digits)) return false
   const sum = [...digits].reverse().reduce((total, d, i) => {
     const n = Number(d) * (i % 2 ? 2 : 1)
@@ -18,29 +20,67 @@ function isMyKad(text: string): boolean {
   return month >= 1 && month <= 12 && date.getUTCDate() === day
 }
 
-const start = '(?<![\\p{L}\\p{N}])'
+// Text inside JSON has \n written as two characters, and that n is not part of a word.
+const start = '(?:(?<![\\p{L}\\p{N}])|(?<=\\\\[nrt]))'
 const end = '(?![\\p{L}\\p{N}])'
-// The order matters: text found by one rule is not looked at again.
-const rules: [PrivateKind, RegExp, ((text: string) => boolean)?][] = [
-  ['key', new RegExp(`${start}(?:sk-[\\w-]{16,}|gh[pousr]_\\w{20,}|github_pat_\\w{20,}|AKIA[0-9A-Z]{16}|AIza[\\w-]{30,}|xox[baprs]-[\\w-]{10,}|eyJ[\\w-]{10,}\\.[\\w-]{10,}\\.[\\w-]+)|-----BEGIN [A-Z ]*PRIVATE KEY-----`, 'gu')],
-  ['email', /[\p{L}\p{N}._%+-]{1,64}@[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){1,5}/gu],
+type Rule = [PrivateKind, RegExp, ((text: string) => boolean)?]
+// The order matters: text found by one rule is not looked at again. Every rule must stay quick on 1 MB of any text.
+const rules: Rule[] = [
+  ['key', /-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----(?:(?:[^-]|-(?!-)){0,20000}-----END [A-Z ]{0,40}PRIVATE KEY-----)?/gu],
+  ['key', new RegExp(`${start}(?:sk-[\\w-]{16,}|gh[pousr]_\\w{20,}|github_pat_\\w{20,}|AKIA[0-9A-Z]{16}|AIza[\\w-]{30,}|xox[baprs]-[\\w-]{10,})`, 'gu')],
+  ['key', /(?<![\p{L}\p{N}_.-])eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]+/gu],
+  ['email', /(?:(?<![\p{L}\p{N}._%+-])(?<!\\(?=[nrt]))|(?<=\\[nrt]))[\p{L}\p{N}._%+-]{1,64}@[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){1,5}/gu],
   ['card', new RegExp(`${start}\\d(?:[ -]?\\d){12,18}${end}`, 'gu'), isCard],
-  ['mykad', new RegExp(`${start}\\d{6}(?:-\\d{2}-|\\d{2})\\d{4}${end}`, 'gu'), isMyKad],
+  ['mykad', new RegExp(`${start}\\d{6}(?:-\\d{2}-| \\d{2} |\\d{2})\\d{4}${end}`, 'gu'), isMyKad],
   ['phone', new RegExp(`${start}(?:\\+?60[ -]?|0)(?:1\\d[ -]?\\d{3,4}[ -]?\\d{4}|[3-9]\\d?[ -]?\\d{3,4}[ -]?\\d{4})${end}`, 'gu')],
   ['phone', new RegExp(`(?<![\\p{L}\\p{N}])\\+[1-9](?:[ -]?\\d){7,14}${end}`, 'gu')],
 ]
+/** What hidden data looks like. It still counts as private data, so hiding never makes a leak look like a pass. */
+const MARK = /\[hidden: (email|phone|mykad|card|key)\]/g
+const markOf = (kind: PrivateKind) => `[hidden: ${kind}]`
 
 const mask = (text: string) => `${text.slice(0, 2)}${'*'.repeat(Math.min(text.length - 4, 8))}${text.slice(-2)}`
 
+interface Found { kind: PrivateKind; text: string }
+type Part = string | Found
+
+function cut(parts: Part[], pattern: RegExp, make: (match: RegExpMatchArray) => Part | null): Part[] {
+  return parts.flatMap((part) => {
+    if (typeof part !== 'string') return [part]
+    const result: Part[] = []
+    let from = 0
+    for (const match of part.matchAll(pattern)) {
+      const made = make(match)
+      if (made === null) continue
+      result.push(part.slice(from, match.index), made)
+      from = match.index + match[0].length
+    }
+    return from ? [...result, part.slice(from)] : [part]
+  })
+}
+
+/** Splits text into ordinary text and private data. */
+const split = (text: string): Part[] => rules.reduce(
+  (parts, [kind, pattern, isReal]) => cut(parts, pattern, ([match]) => (isReal && !isReal(match) ? null : { kind, text: match })),
+  cut([text], MARK, ([match, kind]) => ({ kind: kind as PrivateKind, text: match })),
+)
+
+/** The text without the allowed words, and those words in between. */
+function outsideAllowed(text: string, allow: readonly string[]): string[] {
+  const words = allow.filter(Boolean).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  return words.length ? text.split(new RegExp(`(${words.join('|')})`)) : [text]
+}
+
 export function findPrivate(text: string, wanted: readonly PrivateKind[] = privateKinds, allow: readonly string[] = []): { kind: PrivateKind; shown: string }[] {
-  let rest = allow.reduce((left, word) => left.replaceAll(word, '\n'), text)
-  const found: { kind: PrivateKind; shown: string }[] = []
-  for (const [kind, pattern, isReal] of rules) {
-    rest = rest.replace(pattern, (match) => {
-      if (isReal && !isReal(match)) return match
-      if (wanted.includes(kind)) found.push({ kind, shown: mask(match) })
-      return '\n'
-    })
-  }
-  return found
+  return outsideAllowed(text, allow).filter((_, i) => i % 2 === 0).flatMap(split)
+    .filter((part): part is Found => typeof part !== 'string' && wanted.includes(part.kind))
+    .map(({ kind, text: found }) => ({ kind, shown: found === markOf(kind) ? '(hidden)' : mask(found) }))
+}
+
+/** Replaces private data by [hidden: email] and so on. */
+export function hidePrivate(text: string, kinds: readonly PrivateKind[], allow: readonly string[] = []): string {
+  if (!kinds.length) return text
+  return outsideAllowed(text, allow)
+    .map((piece, i) => (i % 2 ? piece : split(piece).map((part) => (typeof part === 'string' ? part : kinds.includes(part.kind) ? markOf(part.kind) : part.text)).join('')))
+    .join('')
 }

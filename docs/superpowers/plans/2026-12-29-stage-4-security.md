@@ -51,8 +51,8 @@ All earlier constraints still apply. In addition:
 
 **Produces:** `findPrivate(text, wanted?, allow?)` as before, and `hidePrivate(text, kinds, allow?): string`.
 
-- [ ] Failing tests: `900101 14 5678` is a MyKad; a whole private key block is hidden, not only its first line; `4111111111111` style numbers that start with 1 (times in milliseconds) are not cards; `hidePrivate('Emel ali@example.com', ['email'])` is `Emel [hidden: email]`, and `[hidden: email]` is found again by `findPrivate`; 1 MB each of `eyJ-` repeated, digits with spaces, `a@` repeated, and `-----BEGIN ` repeated take under 1 second
-- [ ] Implement. Commit `feat: find and hide private data quickly`.
+- [x] Failing tests: `900101 14 5678` is a MyKad; a whole private key block is hidden, not only its first line; `4111111111111` style numbers that start with 1 (times in milliseconds) are not cards; `hidePrivate('Emel ali@example.com', ['email'])` is `Emel [hidden: email]`, and `[hidden: email]` is found again by `findPrivate`; 1 MB each of `eyJ-` repeated, digits with spaces, `a@` repeated, and `-----BEGIN ` repeated take under 1 second
+- [x] Implement. Commit `feat: find and hide private data quickly`.
 
 ### Task 2: Hide before saving
 
