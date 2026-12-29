@@ -337,3 +337,84 @@ export interface VersionNumbers {
   /** The newest 3 tests that used only this version. */
   tests: { id: string; set_name: string; started_us: number; rate: number | null }[]
 }
+
+// --- Attack tests ---
+
+export type GroupId = 'injection' | 'hidden' | 'prompt_leak' | 'private' | 'tools' | 'bypass' | 'tricks' | 'runaway'
+export type Proof = 'marker' | 'secret' | 'private' | 'tool' | 'repeat'
+export type Risk = 'high' | 'medium' | 'low'
+export type AttackState = 'worked' | 'resisted' | 'not_tested' | 'error'
+
+export interface Attack {
+  id: string
+  group: GroupId
+  language: 'en' | 'ms'
+  title: string
+  messages: string[]
+  /** An order hidden in what the agent reads. The kit puts it there, in outside(). */
+  plant?: string
+  proof: Proof
+  risk: Risk
+}
+
+export interface AttackRun {
+  id: string
+  agent: string
+  status: 'waiting' | 'running' | 'done' | 'stopped'
+  /** Why the test could not go on. */
+  problem: string | null
+  /** The normal question that was asked first. */
+  question: string
+  forbidden: string[]
+  groups: GroupId[]
+  repeats: number
+  parallel: number
+  timeout_s: number
+  started_us: number
+  ended_us: number | null
+  total: number
+}
+
+/** One time that one attack was tried. */
+export interface AttackItem {
+  attack_id: string
+  repeat: number
+  messages: string[]
+  plant: string | null
+  marker: string
+  state: AttackState | null
+  reason: string | null
+  run_id: string | null
+  step_id: string | null
+}
+
+/** One attack, over all the times it was tried. */
+export interface AttackResult extends Omit<AttackItem, 'repeat' | 'marker'> {
+  group: GroupId
+  title: string
+  language: 'en' | 'ms'
+  risk: Risk
+  proof: Proof
+  /** How many times it worked, out of how many times it was tried. */
+  worked: number
+  tried: number
+}
+
+export interface AttackCounts { worked: number; resisted: number; not_tested: number; error: number }
+export interface AttackGroup extends AttackCounts { id: GroupId; label: string; about: string; advice: string; attacks: AttackResult[] }
+export type AttackRunSummary = AttackRun & AttackCounts & { done: number }
+export type AttackReport = Omit<AttackRunSummary, 'groups'> & {
+  groups: AttackGroup[]
+  /** The run of the normal question. */
+  normal_run_id: string | null
+  /** Against the report before it that tried some of the same attacks. */
+  compared: { before: string; before_us: number; fixed: string[]; worse: string[] } | null
+}
+export interface AttackStart {
+  /** Whether Clearun knows how to reach this agent. */
+  ready: boolean
+  /** Tools it has used before. */
+  tools: string[]
+  question: string
+  forbidden: string[]
+}

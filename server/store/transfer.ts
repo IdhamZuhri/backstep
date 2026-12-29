@@ -34,8 +34,8 @@ export function importRuns(db: DatabaseSync, body: unknown): { runs: number; rej
   return { runs: batch.runs.length, rejected }
 }
 
-/** Runs of an experiment are kept with it, however old they are. */
-export const OLD_RUNS = 'start_us < ? and id not in (select run_id from experiment_items)'
+/** Runs of an experiment or an attack test are kept with it, however old they are. */
+export const OLD_RUNS = 'start_us < ? and id not in (select run_id from experiment_items) and id not in (select run_id from attack_calls)'
 
 export function deleteRuns(db: DatabaseSync, body: unknown): number {
   const { ids, before_us: before } = (body ?? {}) as { ids?: unknown; before_us?: unknown }

@@ -91,6 +91,20 @@ export const migrations = [
   create index run_prompts_name on run_prompts(name, version);
   alter table experiments add column prompt text;
   `,
+  // An attack test asks each attack `repeats` times. attack_calls has every run that belongs to it; the normal question has no attack_id.
+  `
+  create table attack_runs(
+    id text primary key, agent text not null, status text not null, problem text, question text not null, forbidden text not null, groups text not null, repeats integer not null, parallel integer not null,
+    timeout_s integer not null, started_us integer not null, ended_us integer, total integer not null
+  );
+  create index attack_runs_agent on attack_runs(agent, started_us);
+  create table attack_items(
+    report_id text not null, attack_id text not null, repeat integer not null, position integer not null, messages text not null, plant text, marker text not null, status text not null,
+    state text, reason text, run_id text, step_id text, primary key(report_id, attack_id, repeat)
+  );
+  create table attack_calls(run_id text primary key, report_id text not null, attack_id text, repeat integer not null);
+  create index attack_calls_report on attack_calls(report_id);
+  `,
 ]
 
 export function transaction<T>(db: DatabaseSync, work: () => T): T {

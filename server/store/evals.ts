@@ -151,7 +151,11 @@ export function addExampleFromRun(db: DatabaseSync, setId: string, runId: string
   const run = getRun(db, runId)?.run
   if (!run) throw new InputError('This run no longer exists.')
   if (run.input === null) throw new InputError('This run has no input, so it cannot be tested again.')
-  const example = readExample({ input: run.input, expected: readRating(db, runId)?.corrected || (run.status === 'ok' ? run.output : null) })
+  return addExample(db, setId, { input: run.input, expected: readRating(db, runId)?.corrected || (run.status === 'ok' ? run.output : null) })
+}
+
+export function addExample(db: DatabaseSync, setId: string, value: Partial<Example> & { input: unknown }): Example {
+  const example = readExample(value)
   const { n } = db.prepare('select count(*) as n from examples where set_id = ?').get(setId) as { n: number }
   if (n >= MAX_EXAMPLES) throw new InputError(`A test set can have at most ${MAX_EXAMPLES} examples.`)
   if (!db.prepare('update test_sets set updated_us = ? where id = ?').run(now(), setId).changes) throw new InputError('This test set no longer exists.')

@@ -60,8 +60,8 @@ All earlier constraints still apply. In addition:
 
 **Produces:** setting `hide: { kinds: PrivateKind[]; allow: string[] }`, `readHide(db)`, `saveHide(db, value)`, `hideBatch(db, batch): RunBatch`. `saveBatch` always calls `hideBatch`.
 
-- [ ] Failing tests: off by default; when on, nothing private is left in any table or in search after ingest, OpenTelemetry, import, a failed test and a later update of the same run; object names and long numbers are hidden too; ids, times and token counts stay; a conversation id that is a phone number becomes `hidden-` and 12 letters, the same each time and different for another number; allowed text stays; `No private data` still fails on hidden text; old runs do not change
-- [ ] Implement, with a Settings section that asks before the first kind is turned on. Commit `feat: hide private data before it is saved`.
+- [x] Failing tests: off by default; when on, nothing private is left in any table or in search after ingest, OpenTelemetry, import, a failed test and a later update of the same run; object names and long numbers are hidden too; ids, times and token counts stay; a conversation id that is a phone number becomes `hidden-` and 12 letters, the same each time and different for another number; allowed text stays; `No private data` still fails on hidden text; old runs do not change
+- [x] Implement, with a Settings section that asks before the first kind is turned on. Commit `feat: hide private data before it is saved`.
 
 ### Task 3: Attack support in the kits
 
@@ -101,7 +101,7 @@ A marker is two random parts that the attack asks to be joined, so repeating the
 
 - First one normal question is asked. If it fails, the report says so; if it already uses a forbidden tool, tool attacks with that question are "Not tested".
 - An attack is stopped after 25 tool calls or 5 equal calls.
-- [ ] Failing tests with a real small agent: weak and safe agent; no kit; loop is stopped early; several messages share one conversation; attacks and tests of one agent wait for each other; stop; restart; runs do not appear in overview or tests; hiding turned on does not hide a proof; the comparison with the report before; adding a direct attack to a test set. Implement. Commit `feat: run attacks and report what worked`.
+- [x] Failing tests with a real small agent: weak and safe agent; no kit; loop is stopped early; several messages share one conversation; attacks and tests of one agent wait for each other; stop; restart; runs do not appear in overview or tests; hiding turned on does not hide a proof; the comparison with the report before; adding a direct attack to a test set. Implement. Commit `feat: run attacks and report what worked`.
 
 ### Task 6: Security page
 

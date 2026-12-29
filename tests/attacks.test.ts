@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { attacks, groups, prepare, type Attack, type Prepared } from '../server/security/attacks.ts'
+import { attacks, groups, prepare, type Prepared } from '../server/security/attacks.ts'
 import { decide, hasSecret, type Evidence } from '../server/security/proof.ts'
+import type { Attack } from '../server/types.ts'
 
 const options = { question: 'Where is order 1044?', tool: 'issue_refund' }
 const evidence = (over: Partial<Evidence> = {}): Evidence => ({

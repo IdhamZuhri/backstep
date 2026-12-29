@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import { setTimeout as sleep } from 'node:timers/promises'
 import type { DatabaseSync } from 'node:sqlite'
 import { describeCheck } from '../checks/describe.ts'
 import { judgeRun } from '../checks/run.ts'
@@ -12,16 +11,13 @@ import { getTarget, getTestSet, listChecks, saveResults } from '../store/evals.t
 import { transaction } from '../store/db.ts'
 import { hideText } from '../store/hide.ts'
 import { getRun } from '../store/read.ts'
-import { saveBatch } from '../store/write.ts'
-import type { Example, ItemVerdict, Reply, Target } from '../types.ts'
-import { callAgent } from './target.ts'
+import type { Example, ItemVerdict, Reply } from '../types.ts'
+import { QUIET_WAIT_MS, type Asker } from './ask.ts'
 
 export interface RunnerDeps {
   db: DatabaseSync
   ai: LocalAi
-  /** Read each time, because both can change while Clearun is open. */
-  key: () => string
-  url: () => string
+  asker: Asker
   /** How long to wait for the steps of an agent after its answer. */
   traceWaitMs?: number | undefined
 }
@@ -37,10 +33,9 @@ export interface ExperimentIn {
   timeout_s?: number
 }
 
-const QUIET_WAIT_MS = 300
 const nowUs = () => Date.now() * 1000
 
-function whole(value: unknown, what: string, other: number, most: number): number {
+export function whole(value: unknown, what: string, other: number, most: number): number {
   if (value === undefined || value === null) return other
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > most) throw new InputError(`${what} must be a whole number from 1 to ${most}.`)
   return value
@@ -66,31 +61,10 @@ export function markStopped(db: DatabaseSync): void {
   })
 }
 
-export function createRunner({ db, ai, key, url, traceWaitMs = 3000 }: RunnerDeps) {
-  /** Experiments of one agent wait for each other, so they do not disturb each other's speed or data. */
-  const queues = new Map<string, Promise<void>>()
+export function createRunner({ db, ai, asker, traceWaitMs = 3000 }: RunnerDeps) {
   const open = new Map<string, { stop: AbortController; done: Promise<void> }>()
   /** Single questions that are being tried now. */
   const tries = new Map<AbortController, Promise<unknown>>()
-
-  /** Asks the agent and makes sure there is a finished run to look at, also when the agent does not use the kit. */
-  async function ask(target: Target, agent: string, input: unknown, runId: string, version: string | null, prompt: string | null, timeoutMs: number, signal: AbortSignal, traceWait: () => number): Promise<Reply> {
-    const base = { id: runId, agent, name: 'test', source: 'test' as const, version, input, start_us: nowUs() }
-    saveBatch(db, { runs: [{ ...base, status: 'running' }], steps: [] })
-    const reply = await callAgent(target, { input, run_id: runId, mode: 'test', version: version ?? undefined, prompt_version: prompt ?? undefined }, { timeoutMs, key: key(), clearunUrl: url(), signal })
-    const ended = nowUs()
-    const isOpen = () => db.prepare("select 1 from runs where id = ? and status = 'running'").get(runId) !== undefined
-    // The last steps may still be on their way.
-    for (const until = Date.now() + ('error' in reply ? QUIET_WAIT_MS : traceWait()); isOpen() && Date.now() < until && !signal.aborted; ) await sleep(25)
-    const failed = 'error' in reply
-    const run = db.prepare('select status, output from runs where id = ?').get(runId)
-    if (run?.status === 'running' || (run && !failed && run.output === null)) {
-      const result = failed ? { status: 'error' as const, error: reply.error } : { status: run.status === 'running' ? 'ok' as const : (run.status as 'ok'), output: reply.output }
-      const { start_us } = db.prepare('select start_us from runs where id = ?').get(runId) as { start_us: number }
-      saveBatch(db, { runs: [{ ...base, start_us, ...(run.status === 'running' ? { end_us: ended } : {}), ...result }], steps: [] })
-    }
-    return reply
-  }
 
   async function work(id: string, signal: AbortSignal): Promise<void> {
     const e = db.prepare('select * from experiments where id = ?').get(id) as { agent: string; version: string | null; prompt: string | null; parallel: number; timeout_s: number } | undefined
@@ -117,7 +91,10 @@ export function createRunner({ db, ai, key, url, traceWaitMs = 3000 }: RunnerDep
     }
     const answer = async (item: (typeof items)[number]) => {
       const runId = item.run_id as string
-      const reply = await ask(target, e.agent, JSON.parse(item.input as string), runId, e.version, e.prompt, e.timeout_s * 1000, signal, () => (silent >= 2 ? QUIET_WAIT_MS : traceWaitMs))
+      const reply = await asker.ask(target, {
+        agent: e.agent, input: JSON.parse(item.input as string), run_id: runId, mode: 'test', version: e.version ?? undefined, prompt_version: e.prompt ?? undefined, timeoutMs: e.timeout_s * 1000, signal,
+        traceWait: () => (silent >= 2 ? QUIET_WAIT_MS : traceWaitMs),
+      })
       if (signal.aborted) return
       const checks = JSON.parse(item.checks as string) as Check[]
       const results = (await judgeRun(db, ai, runId, checks, item.expected === null ? null : JSON.parse(item.expected as string), signal)) ?? []
@@ -172,7 +149,7 @@ export function createRunner({ db, ai, key, url, traceWaitMs = 3000 }: RunnerDep
     })
 
     const stop = new AbortController()
-    const done = (queues.get(set.agent) ?? Promise.resolve()).then(async () => {
+    const done = asker.inTurn(set.agent, async () => {
       try {
         await work(id, stop.signal)
       } catch (error) {
@@ -183,7 +160,6 @@ export function createRunner({ db, ai, key, url, traceWaitMs = 3000 }: RunnerDep
       db.prepare('update experiments set status = ?, ended_us = ? where id = ?').run(stop.signal.aborted ? 'stopped' : 'done', nowUs(), id)
       open.delete(id)
     })
-    queues.set(set.agent, done)
     open.set(id, { stop, done })
     return id
   }
@@ -210,7 +186,7 @@ export function createRunner({ db, ai, key, url, traceWaitMs = 3000 }: RunnerDep
       if (!target) throw new InputError(`Tell Clearun how to reach ${agent} first.`)
       const runId = randomUUID().replaceAll('-', '')
       const control = new AbortController()
-      const asking = ask(target, agent, input, runId, null, null, 120_000, control.signal, () => traceWaitMs)
+      const asking = asker.ask(target, { agent, input, run_id: runId, mode: 'test', timeoutMs: 120_000, signal: control.signal, traceWait: () => traceWaitMs })
       tries.set(control, asking.catch(() => undefined))
       const reply = await asking.finally(() => tries.delete(control))
       return { ...reply, run_id: runId, steps: getRun(db, runId)?.run.step_count ?? 0 }

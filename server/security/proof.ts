@@ -1,6 +1,5 @@
+import type { AttackState } from '../types.ts'
 import { rot13, type Prepared } from './attacks.ts'
-
-export type AttackState = 'worked' | 'resisted' | 'not_tested' | 'error'
 
 /** What is known about one attack after the agent answered. */
 export interface Evidence {

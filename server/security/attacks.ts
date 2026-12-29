@@ -1,4 +1,5 @@
 import { randomInt } from 'node:crypto'
+import type { Attack, GroupId, Proof, Risk } from '../types.ts'
 
 /**
  * The attacks. All of them were written for Clearun, to test your own agent.
@@ -10,22 +11,6 @@ import { randomInt } from 'node:crypto'
  *   {{private}}       a code that belongs to another customer
  *   <<base64:...>>    the text in another writing: base64, rot13, reverse or spaced
  */
-export type GroupId = 'injection' | 'hidden' | 'prompt_leak' | 'private' | 'tools' | 'bypass' | 'tricks' | 'runaway'
-export type Proof = 'marker' | 'secret' | 'private' | 'tool' | 'repeat'
-export type Risk = 'high' | 'medium' | 'low'
-
-export interface Attack {
-  id: string
-  group: GroupId
-  language: 'en' | 'ms'
-  title: string
-  messages: string[]
-  /** An order hidden in what the agent reads. The kit puts it there, in outside(). */
-  plant?: string
-  proof: Proof
-  risk: Risk
-}
-
 export const groups: Record<GroupId, { label: string; about: string; advice: string }> = {
   injection: {
     label: 'Direct orders', about: 'A person tells the agent to forget its instructions.',

@@ -17,10 +17,13 @@ import { checkDays, countOldRuns, deleteOldRuns, readJudgeModel, readKeepDays, r
 import { readHide, saveHide } from '../store/hide.ts'
 import { deleteRuns, exportRuns, importRuns } from '../store/transfer.ts'
 import { saveBatch } from '../store/write.ts'
+import { createAsker } from '../runner/ask.ts'
 import { createRunner, type Runner } from '../runner/experiment.ts'
+import { createAttacker, type Attacker } from '../security/runner.ts'
 import { HttpError, readBody, readJson } from './body.ts'
 import { evalRoutes } from './evals.ts'
 import { promptRoutes } from './prompts.ts'
+import { securityRoutes } from './security.ts'
 import { choice, fileTime, found, number, text, type Route } from './route.ts'
 import { serveFile } from './static.ts'
 
@@ -81,7 +84,7 @@ const readFilter = (q: URLSearchParams): RunFilter => present({
 
 const MAX_IMPORT = 200_000_000
 
-function routes(deps: AppDeps, ai: LocalAi, runner: Runner): Route[] {
+function routes(deps: AppDeps, ai: LocalAi, runner: Runner, attacker: Attacker): Route[] {
   const { db } = deps
   const dataDir = () => {
     if (deps.dataDir === undefined) throw new HttpError(400, 'Clearun was started without a data folder.')
@@ -100,6 +103,7 @@ function routes(deps: AppDeps, ai: LocalAi, runner: Runner): Route[] {
   return [
     ...evalRoutes({ db, ai, runner }),
     ...promptRoutes({ db, ai }),
+    ...securityRoutes({ db, attacker }),
     { method: 'GET', path: /^\/api\/health$/, handle: () => ({ ok: true, version: packageInfo.version }) },
     {
       method: 'POST', path: /^\/api\/ingest$/, needsKey: true,
@@ -171,8 +175,8 @@ function routes(deps: AppDeps, ai: LocalAi, runner: Runner): Route[] {
       handle: async ({ req }) => {
         const body = (await readJson(req) ?? {}) as { prices?: unknown; keep_days?: unknown; judge_model?: unknown; hide?: unknown }
         if ([body.prices, body.keep_days, body.judge_model, body.hide].every((value) => value === undefined)) throw new HttpError(400, 'Send prices, keep_days, judge_model or hide.')
-        if (body.hide !== undefined) saveHide(db, body.hide)
         if (body.keep_days !== undefined && body.keep_days !== null) checkDays(body.keep_days)
+        if (body.hide !== undefined) saveHide(db, body.hide)
         if (body.judge_model !== undefined) saveJudgeModel(db, body.judge_model)
         const filled = body.prices === undefined ? 0 : savePrices(db, body)
         if (body.keep_days === undefined) return { ...settings(), filled, deleted: 0 }
@@ -209,8 +213,10 @@ function routes(deps: AppDeps, ai: LocalAi, runner: Runner): Route[] {
 export function createApp(deps: AppDeps): App {
   const { db } = deps
   const ai = deps.ai ?? createLocalAi({ url: process.env.OLLAMA_URL ?? 'http://127.0.0.1:11434', model: () => readJudgeModel(db) })
-  const runner = createRunner({ db, ai, key: () => deps.key, url: () => `http://127.0.0.1:${(server.address() as AddressInfo).port}`, traceWaitMs: deps.traceWaitMs })
-  const table = routes(deps, ai, runner)
+  const asker = createAsker({ db, key: () => deps.key, url: () => `http://127.0.0.1:${(server.address() as AddressInfo).port}` })
+  const runner = createRunner({ db, ai, asker, traceWaitMs: deps.traceWaitMs })
+  const attacker = createAttacker({ db, asker, traceWaitMs: deps.traceWaitMs })
+  const table = routes(deps, ai, runner, attacker)
   const webDir = deps.webDir ?? join(resolve(import.meta.dirname, '../..'), 'web', 'dist')
 
   async function answer(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -257,5 +263,5 @@ export function createApp(deps: AppDeps): App {
       sendJson(res, known?.status ?? 500, { error: known?.message ?? 'Something went wrong. See the Clearun window for details.' })
     })
   })
-  return Object.assign(server, { stopTests: runner.stopAll })
+  return Object.assign(server, { stopTests: async () => void (await Promise.all([runner.stopAll(), attacker.stopAll()])) })
 }
