@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
@@ -176,6 +177,32 @@ class PromptTest(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual([prompt("support", default="asal"), prompt("other", default="b")], ["asal", "b"])
         self.assertLess(time.monotonic() - start, 1.5)
+
+    def test_taken_off_live_it_does_not_come_back_while_clearun_is_closed(self):
+        self.publish("gone", 1, "lama")
+        prompt("gone")
+        del self.fake.live["gone"]
+        self.forget()
+        prompt("gone", default="asal")
+        self.fake.stop()
+        self.forget()
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual([prompt("gone"), prompt("gone", default="asal")], ["lama", "asal"])
+
+    def test_localhost_does_not_cost_a_second(self):
+        self.publish("fast", 1, "a")
+        clearun.configure(url=self.fake.url.replace("127.0.0.1", "localhost"), key=KEY)
+        start = time.perf_counter()
+        self.assertEqual(prompt("fast"), "a")
+        self.assertLess(time.perf_counter() - start, 0.5)
+
+    def test_not_found_from_another_program_does_not_remove_the_copy(self):
+        self.publish("mine", 1, "lama")
+        prompt("mine")
+        self.now += 6
+        page = urllib.error.HTTPError("u", 404, "Not Found", {}, io.BytesIO(b"<h1>Not found</h1>"))
+        with mock.patch("urllib.request.OpenerDirector.open", side_effect=page), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(prompt("mine", default="asal"), "lama")
 
     def test_taken_off_live_the_default_wins_over_the_copy(self):
         self.publish("support", 1, "lama")

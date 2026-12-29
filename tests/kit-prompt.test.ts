@@ -130,6 +130,32 @@ test('taken off live, the default wins over the copy', async (t) => {
   assert.deepEqual([await prompt('off', { default: 'asal' }), await prompt('off')], ['asal', 'lama'])
 })
 
+test('taken off live, it does not come back when the agent starts again while Clearun is closed', async (t) => {
+  quiet(t)
+  publish('gone', 'lama')
+  await prompt('gone')
+  setLive(app.db, 'gone', null)
+  startAgain()
+  await prompt('gone', { default: 'asal' })
+  const port = app.port
+  await app.close()
+  try {
+    startAgain()
+    assert.deepEqual([await prompt('gone'), await prompt('gone', { default: 'asal' })], ['lama', 'asal'])
+    const code = "from clearun import prompt; print(prompt('gone', default='asal'))"
+    const other = spawnSync('python', ['-c', code], { encoding: 'utf8', env: { ...process.env, PYTHONPATH: resolve('kits/python'), CLEARUN_URL: app.url, CLEARUN_KEY: KEY } })
+    assert.equal(other.stdout.trim(), 'asal', other.stderr)
+  } finally {
+    app = await startApp({ db: app.db, port })
+  }
+  publish('gone', 'baru')
+  startAgain()
+  await prompt('gone')
+  startAgain(`http://localhost:${app.port}`)
+  assert.equal(await prompt('gone'), 'baru')
+  assert.equal(readdirSync(folder).length, 1, 'localhost is the same Clearun, so it shares the copy')
+})
+
 test('a test gets exactly the version it asked for', async (t) => {
   quiet(t)
   publish('asked', 'satu')

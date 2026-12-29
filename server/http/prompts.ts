@@ -49,7 +49,14 @@ export function promptRoutes({ db, ai }: PromptDeps): Route[] {
         return setLive(db, existing(params[0]!), version)
       },
     },
-    { method: 'POST', path: /^\/api\/prompts\/([^/]+)\/undo$/, pageOnly: true, handle: ({ params }) => undoLive(db, existing(params[0]!)) },
+    {
+      method: 'POST', path: /^\/api\/prompts\/([^/]+)\/undo$/, pageOnly: true,
+      handle: async ({ req, params }) => {
+        const { live } = ((await readJson(req)) ?? {}) as { live?: unknown }
+        if (live !== undefined && live !== null && typeof live !== 'number') throw new HttpError(400, 'Send the version that is live now.')
+        return undoLive(db, existing(params[0]!), live)
+      },
+    },
     {
       method: 'PUT', path: /^\/api\/prompts\/([^/]+)\/hidden$/, pageOnly: true,
       handle: async ({ req, params }) => {

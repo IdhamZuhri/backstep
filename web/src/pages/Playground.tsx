@@ -21,6 +21,10 @@ interface Try {
   temperature: string
   state?: 'waiting' | 'running' | undefined
   reply?: ChatReply | undefined
+  /** What the answer was made with, to notice a later change. */
+  made?: string | undefined
+  /** Your own changes, replaced by choosing another version. */
+  before?: { from: string; original: string; text: string } | undefined
   problem?: string | undefined
 }
 
@@ -55,8 +59,8 @@ function FromTestSet({ onPick }: { onPick: (question: string) => void }) {
   )
 }
 
-function Column({ of, number, options, models, busy, onChange, onLoad, onRemove }: {
-  of: Try; number: number; options: [string, string][]; models: string[]; busy: boolean
+function Column({ of, number, options, models, busy, old, onChange, onLoad, onRemove }: {
+  old: boolean; of: Try; number: number; options: [string, string][]; models: string[]; busy: boolean
   onChange: (over: Partial<Try>) => void; onLoad: (ref: string) => void; onRemove: (() => void) | undefined
 }) {
   const [name, setName] = useState('')
@@ -72,11 +76,13 @@ function Column({ of, number, options, models, busy, onChange, onLoad, onRemove 
   })
   return (
     <section className="card form" aria-label={`Try ${number}`}>
+      <fieldset className="plain" disabled={busy}>
       <div className="fields-row">
         <Select label="Prompt" value={of.from} onChange={onLoad} options={[['', 'Your own text'], ...options]} />
         {onRemove && <button type="button" className="button" disabled={busy} onClick={onRemove}>Remove</button>}
       </div>
       <div className="prompt-text"><LongField label={changed && of.from ? `Text (changed from ${of.from})` : 'Text'} value={of.text} onChange={(text) => onChange({ text })} rows={8} /></div>
+      {of.before && <button type="button" className="button small" onClick={() => onChange({ ...of.before, before: undefined })}>Bring back your changed text</button>}
       {changed && of.text.trim() && (
         <div className="fields-row">
           {!target && <TextField label="Save it as a prompt called" value={name} onChange={setName} placeholder="support" />}
@@ -88,7 +94,9 @@ function Column({ of, number, options, models, busy, onChange, onLoad, onRemove 
         <Select label="Model" value={of.model} onChange={(model) => onChange({ model })} options={models.map((m) => [m, m] as const)} />
         <TextField label="Temperature (0 to 2)" type="number" min={0} max={2} step={0.1} value={of.temperature} onChange={(temperature) => onChange({ temperature })} />
       </div>
+      </fieldset>
       <div className="answer" aria-live="polite">
+        {old && <Notice>You changed something after this answer. Run again for a new one.</Notice>}
         {of.state === 'waiting' && <p className="muted">Waiting for its turn</p>}
         {of.state === 'running' && <p className="muted">The model is writing. The first answer takes longer.</p>}
         {of.problem && <Notice kind="error">{of.problem}</Notice>}
@@ -123,12 +131,14 @@ export function Playground() {
 
   const update = (id: number, over: Partial<Try>) => setTries((old) => old.map((t) => (t.id === id ? { ...t, ...over } : t)))
   const load = async (id: number, ref: string) => {
+    const old = tries.find((t) => t.id === id)!
+    const own = old.text !== old.original && old.text.trim() !== ''
     update(id, { from: ref, problem: undefined })
     if (!ref) return update(id, { original: '' })
     try {
       const text = await textOf(ref)
       // Another version may have been chosen while this one was on its way.
-      setTries((old) => old.map((t) => (t.id === id && t.from === ref ? { ...t, text, original: text, reply: undefined } : t)))
+      setTries((all) => all.map((t) => (t.id === id && t.from === ref ? { ...t, text, original: text, before: own ? { from: old.from, original: old.original, text: old.text } : undefined, reply: undefined } : t)))
     } catch (error) {
       update(id, { problem: (error as ApiError).message })
     }
@@ -137,6 +147,7 @@ export function Playground() {
 
   const names = [...new Set(tries.flatMap((t) => variablesOf(t.text)))]
   const model = (t: Try) => t.model || models?.[0] || ''
+  const madeWith = (t: Try) => JSON.stringify([t.text, model(t), t.temperature, question, most, variablesOf(t.text).map((name) => values[name] ?? '')])
   const start = async () => {
     const control = (stop.current = new AbortController())
     setBusy(true)
@@ -148,7 +159,7 @@ export function Playground() {
       try {
         const variables = Object.fromEntries(variablesOf(t.text).map((name) => [name, values[name] ?? '']))
         const reply = await change<ChatReply>('POST', '/api/playground', { model: model(t), text: t.text, variables, message: question, temperature: Number(t.temperature), max_tokens: Number(most) }, control.signal)
-        update(t.id, { state: undefined, reply })
+        update(t.id, { state: undefined, reply, made: madeWith(t) })
       } catch (error) {
         update(t.id, { state: undefined, problem: (error as ApiError).message })
       }
@@ -181,7 +192,7 @@ export function Playground() {
       </form>
       <div className="tries">
         {tries.map((t, i) => (
-          <Column key={t.id} of={{ ...t, model: model(t) }} number={i + 1} models={models ?? []} busy={busy} options={promptOptions(prompts ?? [], refs)}
+          <Column key={t.id} of={{ ...t, model: model(t) }} number={i + 1} models={models ?? []} busy={busy} old={t.reply !== undefined && t.made !== madeWith(t)} options={promptOptions(prompts ?? [], refs)}
             onChange={(over) => update(t.id, over)} onLoad={(ref) => void load(t.id, ref)} onRemove={tries.length > 1 ? () => setTries(tries.filter((x) => x.id !== t.id)) : undefined} />
         ))}
       </div>

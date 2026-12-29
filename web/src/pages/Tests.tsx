@@ -18,7 +18,7 @@ export const TestsHead = ({ at, children }: { at: (typeof sections)[number][0]; 
 )
 
 export const setPath = (id: string) => `/tests/sets/${encodeURIComponent(id)}`
-export const versionName = (e: { version: string | null; prompt: string | null }) => [e.version && `Version ${e.version}`, e.prompt].filter(Boolean).join(', ') || 'No version'
+export const versionName = (e: { version: string | null; prompt: string | null; prompt_missed?: number }) => [e.version && `Version ${e.version}`, e.prompt && (e.prompt_missed ? `${e.prompt} (not used in ${plural(e.prompt_missed, 'answer')})` : e.prompt)].filter(Boolean).join(', ') || 'No version'
 
 function Result({ of }: { of: ExperimentSummary | undefined }) {
   if (!of) return <span className="muted">-</span>

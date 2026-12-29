@@ -111,7 +111,7 @@ export function Prompt({ name, missing }: { name: string; missing: ReactNode }) 
         <h1>{name}</h1>
         <div className="row">
           {before && (
-            <button type="button" className="button" disabled={busy} onClick={() => post('POST', '/undo', {})}>
+            <button type="button" className="button" disabled={busy} onClick={() => post('POST', '/undo', { live: data.live })}>
               {before.version === null ? 'Undo: take off live' : `Undo: go back to version ${before.version}`}
             </button>
           )}

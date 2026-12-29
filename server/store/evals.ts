@@ -280,17 +280,22 @@ export const deleteTarget = (db: DatabaseSync, agent: string): boolean => db.pre
 const toItem = ({ experiment_id: _e, position: _p, ...row }: Fields) =>
   ({ ...row, input: parse(row.input), expected: parse(row.expected), checks: parse(row.checks), outcomes: parse(row.outcomes) }) as unknown as ExperimentItem
 
+/** Answers that came without the prompt version that the test asked for. */
+export function promptMissed(db: DatabaseSync, id: string, prompt: string | null): number {
+  const asked = readRef(prompt ?? '')
+  if (!asked) return 0
+  // An agent that failed may not have come far enough to ask for its prompt. A deleted run cannot tell.
+  return Number(db.prepare(`select count(*) as n from experiment_items where experiment_id = ? and status = 'done' and error is null
+    and run_id in (select id from runs) and run_id not in (select run_id from run_prompts where name = ? and version = ?)`).get(id, asked.name, asked.version)!.n)
+}
+
 export function getExperiment(db: DatabaseSync, id: string): ExperimentDetail | null {
   const row = db.prepare('select * from experiments where id = ?').get(id)
   if (!row) return null
   const items = db.prepare('select * from experiment_items where experiment_id = ? order by position, repeat').all(id).map(toItem)
   const prompts_used = db.prepare(`select name || '@' || version as ref, count(*) as runs from run_prompts where run_id in (select run_id from experiment_items where experiment_id = ?)
     group by name, version order by name, version`).all(id).map((used) => ({ ...used })) as { ref: string; runs: number }[]
-  const asked = readRef(String(row.prompt ?? ''))
-  // An agent that failed may not have come far enough to ask for its prompt.
-  const missed = asked && db.prepare(`select count(*) as n from experiment_items where experiment_id = ? and status = 'done' and error is null
-    and run_id not in (select run_id from run_prompts where name = ? and version = ?)`).get(id, asked.name, asked.version)
-  return { ...(row as unknown as Experiment), items, score: score(items), prompts_used, prompt_missed: missed ? Number(missed.n) : 0 }
+  return { ...(row as unknown as Experiment), items, score: score(items), prompts_used, prompt_missed: promptMissed(db, id, row.prompt as string | null) }
 }
 
 /** Newest first. */
@@ -300,7 +305,7 @@ export function listExperiments(db: DatabaseSync, setId?: string, ofDeletedSets 
   return rows.map((row) => {
     const items = find.all(row.id) as unknown as ExperimentItem[]
     const { examples: _examples, ...shown } = score(items)
-    return { ...row, done: items.filter((i) => i.verdict !== null).length, score: shown }
+    return { ...row, prompt_missed: promptMissed(db, row.id, row.prompt), done: items.filter((i) => i.verdict !== null).length, score: shown }
   })
 }
 

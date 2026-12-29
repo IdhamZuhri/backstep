@@ -206,4 +206,7 @@ test('addresses', async () => {
   assert.equal((await change('PUT', '/api/settings', { prices: [{ model: 'm', input_per_million: -1, output_per_million: 2 }] })).status, 400)
   const settings = (await get('/api/settings'))[1]
   assert.deepEqual([settings.prices, settings.key, settings.url], [prices, KEY, app.url])
+  // Python on Windows needs a second to find out that localhost is 127.0.0.1.
+  const local = await send(app.port, 'GET', '/api/settings', { host: `localhost:${app.port}` })
+  assert.equal(JSON.parse(local.text).url, app.url)
 })

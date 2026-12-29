@@ -163,7 +163,7 @@ function routes(deps: AppDeps, ai: LocalAi, runner: Runner): Route[] {
     { method: 'POST', path: /^\/api\/import$/, changes: true, handle: async ({ req }) => importRuns(db, await readJson(req, MAX_IMPORT)) },
     {
       method: 'GET', path: /^\/api\/settings$/,
-      handle: ({ req }) => ({ url: `http://${req.headers.host}`, key: deps.key, version: packageInfo.version, data_dir: deps.dataDir ?? null, ...settings() }),
+      handle: ({ req }) => ({ url: `http://${req.headers.host!.replace(/^localhost/, '127.0.0.1')}`, key: deps.key, version: packageInfo.version, data_dir: deps.dataDir ?? null, ...settings() }),
     },
     {
       method: 'PUT', path: /^\/api\/settings$/, changes: true,

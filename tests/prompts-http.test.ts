@@ -38,7 +38,9 @@ test('prompts: write, make live, undo, hide', async () => {
   assert.deepEqual((await page('GET', '/api/prompts')).body.map((p: { name: string }) => p.name), ['support'])
   assert.equal((await page('PUT', '/api/prompts/support/live', { version: 1 })).body.live, 1)
   assert.equal((await page('PUT', '/api/prompts/support/live', { version: 2 })).body.live, 2)
-  assert.equal((await page('POST', '/api/prompts/support/undo')).body.live, 1)
+  const undo = () => page('POST', '/api/prompts/support/undo', { live: 2 })
+  assert.equal((await undo()).body.live, 1)
+  assert.equal((await undo()).status, 400)
   const { body } = await page('GET', '/api/prompts/support')
   assert.deepEqual([body.versions.length, body.numbers.length, body.history.length], [2, 2, 3])
 

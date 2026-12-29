@@ -313,3 +313,16 @@ The sample uses two prompts, both with their present text as the default, so it 
 - Paid models. Only Ollama is used.
 - Suggested improvements to a prompt (stage 5).
 - Prompt versions from OpenTelemetry agents. They can fetch prompts, but only the kits record the version.
+
+## After the final review (2026-12-29)
+
+An independent review found no critical problems. Seven findings were fixed. These smaller ones are known and still open:
+
+- If the address of Clearun is changed with `configure()` while a prompt is being fetched, the new address can get the old one's text.
+- If a copy of a prompt cannot be saved, it is not tried again until the text changes or the agent restarts.
+- `run_as` or `CLEARUN_PROMPT` with a badly written version, such as `Reply@2`, uses the live text instead of stopping. Clearun's own tests always check it first.
+- "Load the sample prompts" is only offered while there are no prompts.
+- The playground sends an empty text for a variable that is left blank, without saying so.
+- The list of versions in a run is cut at 2,000 letters, which about 30 long names can reach.
+- The one-second limit in the Python kit counts from the last received data, so a program that answers drop by drop can hold it longer.
+- The warnings before "Make live" have no automatic test, and undo does not show them.

@@ -1,9 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { InputError } from '../ingest/native.ts'
-import { NAME, NAME_RULE, variablesOf } from '../prompts/text.ts'
+import { NAME, NAME_RULE, readRef, variablesOf } from '../prompts/text.ts'
 import { score } from '../runner/score.ts'
 import type { ExperimentItem, LiveChange, PromptDetail, PromptSummary, PromptVersion, VersionNumbers } from '../types.ts'
 import { transaction } from './db.ts'
+import { promptMissed } from './evals.ts'
 
 const MAX_LETTERS = 100_000
 const now = () => Date.now() * 1000
@@ -63,9 +64,11 @@ export function setLive(db: DatabaseSync, name: string, version: number | null):
 }
 
 /** Makes the version live that was live before. Doing it twice brings the first one back. */
-export function undoLive(db: DatabaseSync, name: string): PromptDetail {
+export function undoLive(db: DatabaseSync, name: string, live?: number | null): PromptDetail {
   return transaction(db, () => {
-    const before = mustExist(db, name).history[1]
+    const found = mustExist(db, name)
+    if (live !== undefined && live !== found.live) throw new InputError('The live version has already changed. Look at the page again.')
+    const before = found.history[1]
     if (!before) throw new InputError('There is nothing to undo: no other version was live before.')
     return moveLive(db, name, before.version)
   })
@@ -89,10 +92,11 @@ export function promptNumbers(db: DatabaseSync, name: string): VersionNumbers[] 
   const used = db.prepare(`select p.version as version, count(*) as live_runs, sum(status = 'error') as errors, coalesce(sum(thumb = 'up'), 0) as up, coalesce(sum(thumb = 'down'), 0) as down
     from run_prompts p join runs r on r.id = p.run_id left join ratings t on t.run_id = p.run_id
     where p.name = ? and source = 'live' group by p.version`).all(name) as unknown as Omit<VersionNumbers, 'tests'>[]
-  // A test that used two versions says nothing about either of them.
-  const tested = db.prepare(`select experiment_id as id, set_name, started_us, min(p.version) as version
+  // A test that used two versions, or not always the one it asked for, says nothing about them.
+  const tested = ( db.prepare(`select experiment_id as id, set_name, started_us, e.prompt as prompt, min(p.version) as version
     from run_prompts p join experiment_items i on i.run_id = p.run_id join experiments e on e.id = i.experiment_id
-    where p.name = ? and e.status = 'done' group by experiment_id having min(p.version) = max(p.version) order by started_us desc, e.rowid desc`).all(name) as unknown as { id: string; set_name: string; started_us: number; version: number }[]
+    where p.name = ? and e.status = 'done' group by experiment_id having min(p.version) = max(p.version) order by started_us desc, e.rowid desc`).all(name) as unknown as { id: string; set_name: string; started_us: number; prompt: string | null; version: number }[])
+    .filter((t) => readRef(t.prompt ?? '')?.name !== name || !promptMissed(db, t.id, t.prompt))
   const items = db.prepare('select example_id, verdict, ms, tokens, cost from experiment_items where experiment_id = ?')
   return db.prepare('select version from prompt_versions where name = ? order by version desc').all(name).map((row) => {
     const version = row.version as number

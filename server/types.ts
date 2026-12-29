@@ -243,7 +243,7 @@ export interface Score {
   cost: number | null
 }
 
-export type ExperimentSummary = Experiment & { done: number; score: Omit<Score, 'examples'> }
+export type ExperimentSummary = Experiment & { done: number; prompt_missed: number; score: Omit<Score, 'examples'> }
 export type ExperimentDetail = Experiment & {
   items: ExperimentItem[]
   score: Score

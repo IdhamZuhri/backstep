@@ -426,6 +426,8 @@ def _plain(value, parents, room):
 
 def _address():
     url = _settings["url"] or os.environ.get("CLEARUN_URL") or "http://127.0.0.1:4747"
+    # Windows tries another address for localhost first, which costs a second each time.
+    url = re.sub(r"^http://localhost(?=[:/]|$)", "http://127.0.0.1", url, flags=re.IGNORECASE)
     return url.rstrip("/"), _settings["key"] or os.environ.get("CLEARUN_KEY")
 
 
@@ -645,8 +647,8 @@ class _Prompts:
             with error:
                 try:
                     reason = json.load(error)["error"]
-                except Exception:
-                    reason = f"status {error.code}"
+                except Exception:  # not an answer of Clearun
+                    raise OSError(f"{url} answered with status {error.code}") from None
             raise (LookupError if error.code == 404 else OSError)(reason) from None
         except (OSError, ValueError, http.client.HTTPException) as error:
             raise OSError(f"could not reach {url} ({_describe(error)})") from None
@@ -679,6 +681,9 @@ class _Prompts:
                 except LookupError:
                     self.asked_at[name] = now
                     self.known.pop(name, None)
+                    copy, withdrawn = self.read(name)
+                    if copy and not withdrawn:
+                        self.save(name, copy, withdrawn=True)
                 except OSError as error:
                     self.pause_until = self.clock() + self.PAUSE
                     self.warn(f"{error}. Prompts come from the last copy, or from your code.")
@@ -687,9 +692,9 @@ class _Prompts:
             # Clearun answered that this prompt is not live, so your own text is the right one.
             if default is not None and name in self.asked_at:
                 return None, default
-            copy = self.read(name)
-            if copy:
-                if name in self.asked_at:
+            copy, withdrawn = self.read(name)
+            if copy and not (withdrawn and default is not None):
+                if withdrawn or name in self.asked_at:
                     self.warn(f"{name} has no live version, so its last copy is used.")
                 else:
                     self.known[name] = copy
@@ -703,13 +708,14 @@ class _Prompts:
         folder = os.environ.get("CLEARUN_CACHE") or Path.home() / ".clearun" / "prompts"
         return Path(folder) / f"{hashlib.sha256(_address()[0].encode()).hexdigest()[:8]}-{name}.json"
 
-    def save(self, name, found):
+    def save(self, name, found, withdrawn=False):
+        """A withdrawn text was taken off live. It is only used when there is nothing else."""
         try:
             place = self.place(name)
             place.parent.mkdir(parents=True, exist_ok=True)
             part = place.with_name(f"{place.name}.{uuid.uuid4().hex}")
             try:
-                part.write_text(json.dumps({"name": name, "version": found[0], "text": found[1]}), encoding="utf-8")
+                part.write_text(json.dumps({"name": name, "version": found[0], "text": found[1], **({"withdrawn": True} if withdrawn else {})}), encoding="utf-8")
                 os.replace(part, place)
             except OSError:
                 part.unlink(missing_ok=True)
@@ -718,9 +724,10 @@ class _Prompts:
 
     def read(self, name):
         try:
-            return self.check(json.loads(self.place(name).read_text(encoding="utf-8")), name)
+            data = json.loads(self.place(name).read_text(encoding="utf-8"))
+            return self.check(data, name), data.get("withdrawn") is True
         except (OSError, RuntimeError, ValueError):
-            return None
+            return None, False
 
 
 _prompts = _Prompts()

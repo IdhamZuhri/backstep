@@ -272,7 +272,11 @@ await serve(trace({ agent: 'x' }, async (q: string) => {
   assert.deepEqual([(await answer(0)).output, (await answer(0)).prompt_version], ['jawapan dua hai', 'reply@2'])
   assert.deepEqual([e.prompt, e.prompts_used, e.prompt_missed], ['reply@2', [{ ref: 'reply@2', runs: 1 }], 1])
   const { live, numbers } = await ok('GET', '/api/prompts/reply')
-  assert.deepEqual([live, numbers[0].tests.map((t: { id: string }) => t.id), numbers[1].tests], [1, [e.id], []])
+  assert.deepEqual([live, numbers[0].tests, numbers[1].tests], [1, [], []], 'an answer without the version makes the score say little about it')
+  const listed = async () => (await ok('GET', `/api/experiments?set_id=${set.id}`)).find((x: { id: string }) => x.id === e.id).prompt_missed
+  assert.equal(await listed(), 1)
+  await ok('DELETE', '/api/runs', { ids: [e.items[0]!.run_id] })
+  assert.equal(await listed(), 1, 'a deleted run did not miss the version')
 
   // By web address, with an agent that stays running.
   const agent = spawn(process.execPath, ['prompted.ts', '4791'], { cwd: folder, env: { ...process.env, CLEARUN_URL: app.url, CLEARUN_KEY: KEY } })
@@ -282,6 +286,7 @@ await serve(trace({ agent: 'x' }, async (q: string) => {
     await ok('PUT', '/api/targets/address', { kind: 'address', url: 'http://127.0.0.1:4791' })
     const f = await finished(await start(other.id, { prompt: 'reply@2' }))
     assert.deepEqual([f.prompts_used, f.prompt_missed], [[{ ref: 'reply@2', runs: 1 }], 0])
+    assert.deepEqual((await ok('GET', '/api/prompts/reply')).numbers[0].tests.map((t: { id: string }) => t.id), [f.id])
   } finally {
     agent.kill()
   }

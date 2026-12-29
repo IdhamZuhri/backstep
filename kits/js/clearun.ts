@@ -356,7 +356,8 @@ async function sendAll(): Promise<boolean> {
   return true
 }
 
-const address = () => String(settings.url ?? process.env.CLEARUN_URL ?? 'http://127.0.0.1:4747').replace(/\/+$/, '')
+// The same address as in the Python kit, so both use the same copies of prompts.
+const address = () => String(settings.url ?? process.env.CLEARUN_URL ?? 'http://127.0.0.1:4747').replace(/^http:\/\/localhost(?=[:/]|$)/i, 'http://127.0.0.1').replace(/\/+$/, '')
 const target = () => ({ url: `${address()}/api/ingest`, key: settings.key ?? process.env.CLEARUN_KEY })
 
 function toBody(batch: Item[]): string {
@@ -478,7 +479,8 @@ async function fetchPrompt(name: string, waitMs: number, version?: string): Prom
   } catch (error) {
     throw new Error(`could not reach ${address()} (${describe(error)})`)
   }
-  throw new (reply.status === 404 ? NotThere : Error)(body.error ?? `status ${reply.status}`)
+  const fromClearun = typeof body?.error === 'string'
+  throw new (reply.status === 404 && fromClearun ? NotThere : Error)(fromClearun ? body.error : `${address()} answered with status ${reply.status}`)
 }
 
 function exactPrompt(name: string, version: string): Promise<Found> {
@@ -510,8 +512,8 @@ async function livePrompt(name: string, other: string | undefined): Promise<Foun
   // Clearun answered that this prompt is not live, so your own text is the right one.
   if (other !== undefined && now.askedAt.has(name)) return { version: null, text: other }
   const copy = readCopy(name)
-  if (copy) {
-    if (now.askedAt.has(name)) warnPrompt(`${name} has no live version, so its last copy is used.`)
+  if (copy && !(copy.withdrawn && other !== undefined)) {
+    if (copy.withdrawn || now.askedAt.has(name)) warnPrompt(`${name} has no live version, so its last copy is used.`)
     else now.known.set(name, copy)
     return copy
   }
@@ -530,6 +532,8 @@ async function refreshPrompt(name: string, now: typeof prompts): Promise<void> {
     if (error instanceof NotThere) {
       now.known.delete(name)
       now.askedAt.set(name, Date.now())
+      const copy = readCopy(name)
+      if (copy && !copy.withdrawn) saveCopy(name, copy, true)
     } else {
       now.pauseUntil = Date.now() + PAUSE_MS
       warnPrompt(`${(error as Error).message}. Prompts come from the last copy, or from your code.`)
@@ -541,13 +545,14 @@ async function refreshPrompt(name: string, now: typeof prompts): Promise<void> {
 const copyPath = (name: string) =>
   join(process.env.CLEARUN_CACHE || join(homedir(), '.clearun', 'prompts'), `${createHash('sha256').update(address()).digest('hex').slice(0, 8)}-${name}.json`)
 
-function saveCopy(name: string, { version, text }: Found): void {
+/** A withdrawn text was taken off live. It is only used when there is nothing else. */
+function saveCopy(name: string, { version, text }: Found, withdrawn?: true): void {
   try {
     const path = copyPath(name)
     const part = `${path}.${randomUUID()}`
     mkdirSync(join(path, '..'), { recursive: true })
     try {
-      writeFileSync(part, JSON.stringify({ name, version, text }))
+      writeFileSync(part, JSON.stringify({ name, version, text, withdrawn }))
       renameSync(part, path)
     } catch {
       rmSync(part, { force: true })
@@ -557,9 +562,10 @@ function saveCopy(name: string, { version, text }: Found): void {
   }
 }
 
-function readCopy(name: string): Found | undefined {
+function readCopy(name: string): (Found & { withdrawn: boolean }) | undefined {
   try {
-    return checkPrompt(JSON.parse(readFileSync(copyPath(name), 'utf8')), name)
+    const data = JSON.parse(readFileSync(copyPath(name), 'utf8'))
+    return { ...checkPrompt(data, name), withdrawn: data.withdrawn === true }
   } catch {
     return undefined
   }
