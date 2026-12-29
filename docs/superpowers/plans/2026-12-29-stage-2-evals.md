@@ -119,11 +119,11 @@ Tables: `checks`, `check_versions`, `test_sets`, `examples`, `targets`, `experim
 | `no_repeats` | `limit` (default 3) | no tool is called with the same input that many times |
 | `no_private` | `kinds`, `allow`: list | output has no email, phone number, MyKad number, card number or key, except allowed text |
 
-- [ ] **Step 1: Write failing tests:** each kind passing and failing; a missing expected answer gives `not_judged`; `^(a+)+$` against 40 letters `a` and `!` returns within 400 ms; private data finds `ali@example.com`, `012-345 6789`, `+60 11-2345 6789`, `900101-14-5678`, `4111 1111 1111 1111` and `sk-` keys, and does not flag order `1042`, `RM89.90`, `2026-12-29` or a 16-digit number that fails the card checksum; a reason never repeats the private value in full.
-- [ ] **Step 2:** `node --test tests/rules.test.ts` - Expected: FAIL.
-- [ ] **Step 3: Implement.** Run patterns with `vm.runInNewContext(..., { timeout: 200 })`. Check card numbers with the Luhn sum and MyKad numbers for a valid date.
-- [ ] **Step 4:** `npm test` - Expected: PASS.
-- [ ] **Step 5: Commit** `feat: rule checks`.
+- [x] **Step 1: Write failing tests:** each kind passing and failing; a missing expected answer gives `not_judged`; `^(a+)+$` against 40 letters `a` and `!` returns within 400 ms; private data finds `ali@example.com`, `012-345 6789`, `+60 11-2345 6789`, `900101-14-5678`, `4111 1111 1111 1111` and `sk-` keys, and does not flag order `1042`, `RM89.90`, `2026-12-29` or a 16-digit number that fails the card checksum; a reason never repeats the private value in full.
+- [x] **Step 2:** `node --test tests/rules.test.ts` - Expected: FAIL.
+- [x] **Step 3: Implement.** Run patterns with `vm.runInNewContext(..., { timeout: 200 })`. Check card numbers with the Luhn sum and MyKad numbers for a valid date.
+- [x] **Step 4:** `npm test` - Expected: PASS.
+- [x] **Step 5: Commit** `feat: rule checks`.
 
 ### Task 3: Let Clearun call an agent
 
