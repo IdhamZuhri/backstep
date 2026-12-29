@@ -79,6 +79,18 @@ export const migrations = [
   create table ratings(run_id text primary key, thumb text, note text not null, corrected text not null, updated_us integer not null);
   `,
   'alter table experiment_items add column verdict text',
+  // `live` is the version that agents get. prompt_live keeps every change of it, so the last one can be undone.
+  `
+  create table prompts(name text primary key, live integer, hidden integer not null default 0, changed_us integer not null);
+  create table prompt_versions(
+    name text not null, version integer not null, text text not null, note text not null, created_us integer not null, primary key(name, version)
+  );
+  create table prompt_live(num integer primary key, name text not null, version integer, at_us integer not null);
+  create index prompt_live_name on prompt_live(name, num);
+  create table run_prompts(run_id text not null, name text not null, version integer not null, primary key(run_id, name, version)) without rowid;
+  create index run_prompts_name on run_prompts(name, version);
+  alter table experiments add column prompt text;
+  `,
 ]
 
 export function transaction<T>(db: DatabaseSync, work: () => T): T {

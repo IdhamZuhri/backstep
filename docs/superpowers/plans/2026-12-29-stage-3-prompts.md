@@ -84,7 +84,7 @@ export function fetchPrompt(db, name: string, version?: number): { name: string;
 
 **Database version 6:** `prompts(name primary key, live integer, hidden, changed_us)`, `prompt_versions(name, version, text, note, created_us, primary key(name, version))`, `prompt_live(num integer primary key, name, version, at_us)`, `run_prompts(run_id, name, version, primary key(run_id, name, version))` with an index on `(name, version)`, and `experiments` gets a `prompt text` column.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
   - `variablesOf('Hi {{ shop }}, {{x_1}} {{shop}} {"a":{"b":1}} {{ 1a }}')` is `['shop', 'x_1']`
   - `fill('{{a}} {{b}} {"c":{}}', { a: '{{b}}' })` is `'{{b}} {{b}} {"c":{}}'`, and a value of `$&` stays `$&`
   - names `support`, `shop-2` are accepted; `Support`, `../x`, `a b`, empty and 65 letters are refused with words that say what is allowed
@@ -93,10 +93,10 @@ export function fetchPrompt(db, name: string, version?: number): { name: string;
   - `setLive(1)`, `setLive(2)`, `undoLive` gives live 1; `undoLive` again gives 2; undo with nothing before it is refused; a version that does not exist is refused; `setLive` to the version that is already live adds no history
   - hiding keeps the versions and `fetchPrompt` still works; saving a hidden name shows it again with the next number, so old runs keep their meaning
   - a version 5 database with an experiment opens as version 6 with its data
-- [ ] **Step 2: Run them.** `node --test tests/prompts-store.test.ts`. Expected: FAIL, module not found.
-- [ ] **Step 3: Implement.** Each change in one transaction. `undoLive` goes to the version in the entry before the newest one in `prompt_live` and adds a new entry.
-- [ ] **Step 4: Run them.** Expected: PASS. Then the whole suite.
-- [ ] **Step 5: Commit** `feat: store prompts with versions and a live label`.
+- [x] **Step 2: Run them.** `node --test tests/prompts-store.test.ts`. Expected: FAIL, module not found.
+- [x] **Step 3: Implement.** Each change in one transaction. `undoLive` goes to the version in the entry before the newest one in `prompt_live` and adds a new entry.
+- [x] **Step 4: Run them.** Expected: PASS. Then the whole suite.
+- [x] **Step 5: Commit** `feat: store prompts with versions and a live label`.
 
 ### Task 2: Know which runs used which version
 

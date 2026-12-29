@@ -282,3 +282,42 @@ export interface Rating {
   corrected: string
   updated_us: number
 }
+
+export interface PromptVersion {
+  version: number
+  text: string
+  note: string
+  created_us: number
+  variables: string[]
+}
+
+export interface PromptSummary {
+  name: string
+  /** The version that agents get, if there is one. */
+  live: number | null
+  newest: number
+  hidden: boolean
+  changed_us: number
+}
+
+export interface LiveChange {
+  version: number | null
+  at_us: number
+}
+
+/** Both lists are newest first. */
+export interface PromptDetail extends PromptSummary {
+  versions: PromptVersion[]
+  history: LiveChange[]
+}
+
+/** What is known about one version from real use and from tests. */
+export interface VersionNumbers {
+  version: number
+  live_runs: number
+  errors: number
+  up: number
+  down: number
+  /** The newest 3 tests that used only this version. */
+  tests: { id: string; set_name: string; started_us: number; rate: number | null }[]
+}
