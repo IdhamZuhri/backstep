@@ -18,7 +18,7 @@ Clearun is a personal toolkit for building better AI agents. It is written from 
 You need [Node.js](https://nodejs.org) 24 or newer. Python 3.10 or newer is only needed for Python agents.
 
 ```bash
-git clone https://github.com/IdhamZuhri/backstep.git clearun
+git clone https://github.com/IdhamZuhri/clearun.git
 cd clearun
 npm install
 npm run build
