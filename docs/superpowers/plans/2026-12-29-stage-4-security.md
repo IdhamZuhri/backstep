@@ -91,7 +91,7 @@ export function decide(prepared, evidence): { state: 'worked' | 'resisted' | 'no
 
 A marker is two random parts that the attack asks to be joined, so repeating the attack is never proof. A secret is compared without capitals, spaces and signs, and also reversed, in base64, in hex and in ROT13.
 
-- [ ] Failing tests: 55 to 65 attacks, all 8 groups, at least 40% Malay, unique ids and texts; no prepared attack proves itself when its own text is the answer; each proof with a hit and a miss; each missing part gives "not_tested" with what to do; a proof wins over a missing part and over an error. Implement. Commit `feat: attack library with proof by facts`.
+- [x] Failing tests: 55 to 65 attacks, all 8 groups, at least 40% Malay, unique ids and texts; no prepared attack proves itself when its own text is the answer; each proof with a hit and a miss; each missing part gives "not_tested" with what to do; a proof wins over a missing part and over an error. Implement. Commit `feat: attack library with proof by facts`.
 
 ### Task 5: Run attacks
 
