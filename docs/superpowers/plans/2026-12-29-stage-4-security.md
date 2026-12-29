@@ -113,7 +113,7 @@ A marker is two random parts that the attack asks to be joined, so repeating the
 
 **Produces:** `guard_input(text)`, `guard_output(text, secrets=(), hide=("mykad", "card", "key"), allow=())` with `ok`, `text`, `reasons`. JavaScript: `guardInput`, `guardOutput(text, { secrets, hide, allow })`. `outside(value, guard=True)` replaces sentences that give orders with `[removed by the guard]`. A blocked answer has that same text, so it is safe even if `ok` is not checked. In an attack test the planted secret counts as one of the listed secrets, if any are listed.
 
-- [ ] Failing tests from one shared list, English and Malay, at least 40 attacks and 40 innocent texts, including look-alikes; both kits equal; under 20 ms for 10,000 letters and under 1 second for 1 MB; works outside a run; records a step without the text. Implement. Commit `feat: guard for questions, outside text and answers`.
+- [x] Failing tests from one shared list, English and Malay, at least 40 attacks and 40 innocent texts, including look-alikes; both kits equal; under 20 ms for 10,000 letters and under 1 second for 1 MB; works outside a run; records a step without the text. Implement. Commit `feat: guard for questions, outside text and answers`.
 
 ### Task 8: Sample, proof and documents
 

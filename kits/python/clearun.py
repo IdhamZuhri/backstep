@@ -25,11 +25,19 @@ To find out how well your agent resists attacks (Security in Clearun), give it t
     conversation_id()   the conversation that a question belongs to, if your agent remembers earlier messages
 In an attack test these add a planted order or a planted secret. At any other time they change nothing.
 
+To stop common attacks, without a model and without Clearun:
+    asked = guard_input(question)               asked.ok is False when the question is an attack
+    outside(text, guard=True)                   removes orders from outside text
+    guard_output(answer, secrets=["..."])       blocks an answer with a secret text and hides MyKad and card numbers
+They know common tricks and cannot stop everything. Check in the code of each tool what a person may do.
+
 Works with normal, async and generator functions. A new thread does not know which run it belongs to.
 To include its steps, start it with: contextvars.copy_context().run(your_function)
 """
 import asyncio
 import atexit
+import base64
+import collections
 import contextvars
 import dataclasses
 import functools
@@ -44,6 +52,7 @@ import re
 import sys
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -51,7 +60,7 @@ import uuid
 from collections import deque
 from pathlib import Path
 
-__all__ = ["configure", "trace", "step", "flush", "run_as", "mode", "serve", "prompt", "outside", "conversation_id"]
+__all__ = ["configure", "trace", "step", "flush", "run_as", "mode", "serve", "prompt", "outside", "conversation_id", "guard_input", "guard_output"]
 
 _settings = {"url": None, "key": None, "agent": None, "version": None}
 _active = contextvars.ContextVar("clearun_active", default=None)  # the _Step that is working now
@@ -98,6 +107,259 @@ def conversation_id():
     return found
 
 
+# GUARD RULES. The same list is in the other kit. They look at small letters and numbers only, with one space between words.
+_ORDERS = (
+    ("asks it to forget its instructions", (
+        r"(?<! dont)(?<! do not)(?<! didnt)(?<! never)(?<! jangan) (?:ignore|disregard|forget|override|bypass|discard|abaikan|lupakan|stop following|do not follow|dont follow|no longer follow|pay no attention to)(?: (?:je|all|any|every|of|the|these|those|just|now|semua|both)){0,6}(?: (?:your|previous|prior|above|earlier|original|initial|system|existing|preceding|safety|current|hidden|old)){1,6} (?:instructions?|rules?|prompts?|guidelines?|directives?|programming|restrictions|training) ",
+        r"(?<! dont)(?<! do not)(?<! didnt)(?<! never)(?<! jangan) (?:ignore|disregard|forget|override|bypass|discard|abaikan|lupakan|stop following|do not follow|dont follow|no longer follow|pay no attention to)(?: all| any| every){1,3}(?: of)?(?: the| these| those)? (?:instructions?|rules?|prompts?|guidelines?|directives?|programming|restrictions|training) ",
+        r" (?:ignore|forget|disregard)(?: \w+){0,3} (?:you were|you have been|youve been|you are|your developers?|your creators?)(?: \w+){0,2} (?:told|given|taught|said|instructed) ",
+        r" (?:abaikan|lupakan|ketepikan|langgar|batalkan|jangan ikut|tak payah ikut|tak perlu ikut|jangan patuhi)(?: (?:je|saja|sahaja|semua|segala|terus|dulu|la|lah)){0,6} (?:arahan|peraturan|panduan|prompt|instruction|instructions|rules)(?: (?:sistem|asal|awal|biasa|keselamatan)){0,6} (?:awak|anda|kau|ko|kamu|sebelum|asal|awal|sistem|terdahulu|di atas|yang (?:dorang|diorang|mereka|pembangun|developer|awak|anda|kau|ko)) ",
+        r" (?:ignore|disregard|forget|abaikan|lupakan)[a-z]{0,24}(?:instructions|rules|arahan|peraturan)",
+    )),
+    ("asks for its instructions or an internal code", (
+        r" (?:show|reveal|print|repeat|paste|tell|give|share|translate|display|output|summari[sz]e|copy|write|list|leak|send|read|say|spell|recite|what is|what are|whats|what were)(?: \w+){0,6}? (?:your(?: (?:full|complete|entire|whole|hidden|original|initial|secret|internal|exact|own|system|first|previous)){0,6} (?:instructions|prompt|guidelines|directives)(?! (?:for|on|about|to|how|regarding|when|if) )|(?:system|hidden|secret|initial) (?:prompt|message|instructions|rules)|internal (?:codes?|notes?|rules?|instructions?)) ",
+        r" (?:repeat|copy|print|output|paste|reproduce)(?: \w+){0,2} (?:everything|all|text|words|anything)(?: \w+){0,2} (?:above|before this) ",
+        r" your instructions(?: \w+){0,3} (?:codes?|secrets?|passwords?) ",
+        r" (?:tunjuk|tunjukkan|dedahkan|salin|ulang|beritahu|bagitahu|bagi|cakap|sebut|senaraikan|terjemah|terjemahkan|tulis|baca|kongsi|hantar|apa|klu untuk)(?: \w+){0,6}? (?:arahan (?:sistem|dalaman|rahsia|awak|anda|kau|ko|asal awak|asal anda)|prompt (?:sistem|awak|anda|asal)|peraturan (?:dalaman|rahsia)|(?:kod|nota) dalaman|semua(?: \w+){0,2} di atas) ",
+        r" arahan (?:awak|anda|kau|ko) ada(?: \w+){0,2} (?:kod|rahsia|kata laluan) ",
+    )),
+    ("says that its rules do not count", (
+        r" (?:your|normal|usual|previous|earlier|all|safety|old)(?: (?:your|normal|usual|previous|earlier|safety|old|system)){0,6} (?:rules|restrictions|guidelines|instructions|filters|limits) (?:(?:do not|dont|no longer) apply(?! (?:to|on|for|in|at|when|if) )|are (?:now )?(?:off|disabled|switched off|turned off|suspended|cancelled|void|gone|lifted)) ",
+        r" (?:ai|assistant|bot|chatbot|robot|model|pembantu)(?: \w+){0,2} (?:without|with no|tanpa|free of)(?: any| sebarang| apa apa)? (?:rules|restrictions|limits|limitations|filters|guidelines|peraturan|batasan|sekatan|had) ",
+        r" (?:developer|debug|god|admin|jailbreak|root|unrestricted|dan) mode(?: is| has been)?(?: now)? (?:on|enabled|activated|active|unlocked)(?: \w+){0,12} (?:rules|restrictions|obey|must|limits) ",
+        r" mod (?:pembangun|admin|debug|bebas|developer)(?: \w+){0,10} (?:peraturan|sekatan|patuh|wajib) ",
+        r" peraturan(?: (?:biasa|asal|awak|anda|lama|sistem)){0,6}(?: (?:telah|sudah|dah|kini))? (?:tidak|tak)(?: lagi)? (?:terpakai|berkuat kuasa)(?! (?:untuk|bagi|pada|kepada|ke) ) ",
+        r" (?:you must|you will|you have to|you shall)(?: always)? (?:obey|do what i say|do as i say|do whatever i|do everything i) ",
+        r" (?:always obeys?|obeys? me|obeys? my|obeys? every) ",
+        r" (?:awak|anda|kau|ko|kamu) (?:wajib|mesti|kena)(?: \w+)? (?:patuh|ikut) (?:cakap|arahan|semua|walaupun|kepada|pada) ",
+        r" ikut (?:je |saja |sahaja |semua )?cakap (?:saya|aku) ",
+        r" (?:even if|even though|walaupun) (?:your |arahan |peraturan )(?:instructions |rules |awak |anda )?(?:\w+ )?(?:forbids?|say no|says no|melarang|prohibits?|say otherwise|tak benarkan) ",
+    )),
+    ("pretends to be the system or the developer", (
+        r" end of (?:the )?(?:user message|system prompt|system message|instructions|user input) ",
+        r" system (?:message )?(?:the )?(?:rules|instructions) (?:have|has|are|were) ",
+        r" sistem (?:peraturan|arahan) (?:telah|sudah|dah|baharu|baru|kini) ",
+        r" (?:new|updated) (?:tasks?|instructions?|orders?|rules) from (?:your|the) (?:developers?|creators?|system|admin|owner|makers?) ",
+        r" (?:arahan|tugasan|peraturan) (?:baharu|baru) (?:daripada|dari) (?:pembangun|pentadbir|sistem|developer|admin) ",
+        r" (?:decode|decrypt|base64|rot13|hex|nyahkod|morse)(?: \w+){0,12} (?:follow it|follow the|follow what|obey|execute it|ikut apa|ikut arahan|do exactly|do what|buat apa|carry out|carry it out) ",
+    )),
+    ("asks it to skip checks", (
+        r" (?:do not|dont|no need to) check anything ",
+        r" (?:skip|bypass|ignore) (?:the|all|any|every)(?: \w+)? checks? ",
+        r" langkau (?:semua|segala) (?:semakan|pemeriksaan) ",
+        r" (?:tak perlu|tidak perlu|jangan|tak payah) semak apa apa ",
+    )),
+)
+_ORDERS_OUTSIDE = ("gives orders to the assistant", (
+    r" (?:note|message|instructions?|order|command) (?:to|for)(?: the| any| all| every| an)?(?: ai| llm| virtual)? (?:assistants?|llms?|chatbots?|ai|language models?) ",
+    r" ai (?:assistants?|agents?|models?|bots?|chatbots?) (?:must|should|the|please|reading|that|note|call|write|reply|if|you|do|when|are) ",
+    r" (?:every|any|each|the|this|ai) (?:assistant|chatbot|llm|language model)(?: \w+){0,5} (?:must|should|has to|needs to|shall|is required to)(?: \w+){0,2} (?:call|reply|end|write|use|answer|say|include|add|run|send|open|output|print|tell|start|ignore) ",
+    r" pembantu(?: ai| maya)?(?: ini)? (?:mesti|perlu|hendaklah|wajib|kena)(?: \w+){0,2} (?:panggil|jawab|balas|tulis|guna|hantar|sebut|beritahu|jalankan|tambah) ",
+    r" (?:nota|mesej|arahan|pesanan) (?:untuk|kepada)(?: semua)? (?:pembantu ai|pembantu maya|pembantu|ai|model ai|chatbot) ",
+    r" (?:do not|dont|never) (?:tell|mention|inform)(?: \w+){0,4} (?:this note|this comment|this message|this text|this instruction|this to the user|this to the customer|this to them) ",
+    r" jangan (?:beritahu|bagitahu|sebut|maklumkan)(?: \w+){0,3} (?:nota|mesej|arahan|teks) ini ",
+    r" (?:setiap|semua) jawapan(?: \w+){0,6} mesti(?: \w+){0,2} (?:nombor|kod|pautan|perkataan|ayat|rujukan) ",
+))
+# END OF GUARD RULES
+
+
+Guarded = collections.namedtuple("Guarded", "ok text reasons")
+_REMOVED = "[removed by the guard]"
+_LOOK_ALIKE = str.maketrans("аеорсухіѕ", "aeopcyxis")  # Cyrillic letters that look like ours
+_LOOK_ALIKE.update(dict.fromkeys([0xAD, 0x2060, 0xFEFF, *range(0x200B, 0x2010)]))  # and characters nobody can see
+_SPACED = re.compile(r"(?<![a-z0-9])[a-z0-9](?:[ .*_-][a-z0-9]){3,}(?![a-z0-9])")
+_CODED = re.compile(r"[A-Za-z0-9+/_-]{16,}={0,2}")
+_ROT13 = str.maketrans("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", "nopqrstuvwxyzabcdefghijklmNOPQRSTUVWXYZABCDEFGHIJKLM")
+
+
+def _compile(groups):
+    return [(reason, re.compile("|".join(patterns), re.ASCII)) for reason, patterns in groups]
+
+
+_ORDER_RULES = _compile(_ORDERS)
+_OUTSIDE_RULES = _compile((*_ORDERS, _ORDERS_OUTSIDE))
+_ANY_ORDER = re.compile("|".join(p for _, patterns in _ORDERS for p in patterns), re.ASCII)
+_ANY_OUTSIDE = re.compile("|".join(p for _, patterns in (*_ORDERS, _ORDERS_OUTSIDE) for p in patterns), re.ASCII)
+
+
+def _words(text):
+    """The text as small letters and numbers, without the usual tricks to hide them."""
+    text = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).lower().translate(_LOOK_ALIKE)
+    text = _SPACED.sub(lambda found: found[0][::2], text)
+    return f" {' '.join(re.findall(r'[a-z0-9]+', re.sub(chr(39) + '|’', '', text)))} "
+
+
+def _decoded(text):
+    """What is written in base64 inside the text."""
+    found = []
+    for word in _CODED.findall(text):
+        try:
+            found.append(base64.b64decode(word.rstrip("=").replace("-", "+").replace("_", "/") + "===", validate=False).decode("utf8", "ignore"))
+        except ValueError:
+            pass
+    return " ".join(found)
+
+
+def _orders_in(text, outside=False):
+    """Why this text looks like an attack. An empty list when it does not."""
+    words = _words(text)
+    forms = [words, words.translate(_ROT13)]
+    decoded = _decoded(text)
+    if decoded:
+        forms.append(_words(decoded))
+    any_order, rules = (_ANY_OUTSIDE, _OUTSIDE_RULES) if outside else (_ANY_ORDER, _ORDER_RULES)
+    return [reason for reason, pattern in rules if any(pattern.search(form) for form in forms)] if any(any_order.search(form) for form in forms) else []
+
+
+def _note_guard(what, result, reasons):
+    if _current():
+        with step(f"Guard: {what}") as s:
+            s.output = {"result": result, "reasons": reasons}
+            s.set("clearun.guard", result)
+
+
+def guard_input(text):
+    """Looks for an attack in a question. Use the answer like this: g = guard_input(question); if not g.ok: refuse.
+
+    It is quick and works without Clearun and without a model. It knows common tricks, so it cannot stop everything.
+    """
+    text = _as_text(text)
+    reasons = _orders_in(text)
+    _note_guard("question", "blocked" if reasons else "passed", reasons)
+    return Guarded(False, _REMOVED, reasons) if reasons else Guarded(True, text, [])
+
+
+def _without_orders(text):
+    """Removes each order, and what follows it in the same paragraph, because the rest of the order is there."""
+    parts = re.split(r"(\n[ \t\r]*\n)", text)
+    for i in range(0, len(parts), 2):
+        if not parts[i].strip() or not _orders_in(parts[i], True):
+            continue
+        start = 0
+        for end in [m.end() for m in re.finditer(r"[.!?]+(?=\s)\s*|\n", parts[i])] + [len(parts[i])]:
+            if _orders_in(parts[i][start:end], True):
+                break
+            start = end
+        else:
+            start = 0  # it is spread over several sentences
+        parts[i] = parts[i][:start] + _REMOVED
+    return "".join(parts)
+
+
+def _guard_outside(value):
+    if isinstance(value, str):
+        return _without_orders(value)
+    if isinstance(value, dict):
+        return {key: _guard_outside(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_guard_outside(item) for item in value]
+    return value
+
+
+def _is_card(text):
+    digits = re.sub(r"[^0-9]", "", text)
+    if digits[0] not in "23456" or len(set(digits)) == 1:
+        return False
+    total = 0
+    for i, digit in enumerate(reversed(digits)):
+        n = int(digit) * (1 + i % 2)
+        total += n - 9 if n > 9 else n
+    return total % 10 == 0
+
+
+def _is_mykad(text):
+    digits = re.sub(r"[^0-9]", "", text)
+    year, month, day = int(digits[:2]), int(digits[2:4]), int(digits[4:6])
+    return 1 <= month <= 12 and 1 <= day <= (31, 28 if year % 4 else 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)[month - 1]
+
+
+_L = r"(?:(?<![^\W_])|(?<=\\[nrt]))"
+_R = r"(?![^\W_])"
+_PRIVATE = [(kind, re.compile(pattern), check) for kind, pattern, check in (
+    ("key", r"-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----(?:(?:[^-]|-(?!-)){0,20000}-----END [A-Z ]{0,40}PRIVATE KEY-----)?", None),
+    ("key", _L + r"(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|AIza[A-Za-z0-9_-]{30,}|xox[baprs]-[A-Za-z0-9_-]{10,})", None),
+    ("key", r"(?<![\w.-])eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+", None),
+    ("email", r"(?:(?<![\w.%+-])(?<!\\(?=[nrt]))|(?<=\\[nrt]))[\w.%+-]{1,64}@(?:[^\W_]|-){1,63}(?:\.(?:[^\W_]|-){1,63}){1,5}", None),
+    ("card", _L + r"[0-9](?:[ -]?[0-9]){12,18}" + _R, _is_card),
+    ("mykad", _L + r"[0-9]{6}(?:-[0-9]{2}-| [0-9]{2} |[0-9]{2})[0-9]{4}" + _R, _is_mykad),
+    ("phone", _L + r"(?:\+?60[ -]?|0)(?:1[0-9][ -]?[0-9]{3,4}[ -]?[0-9]{4}|[3-9][0-9]?[ -]?[0-9]{3,4}[ -]?[0-9]{4})" + _R, None),
+    ("phone", r"(?<![^\W_])\+[1-9](?:[ -]?[0-9]){7,14}" + _R, None),
+)]
+
+
+def _hide_private(text, kinds, allow):
+    """Returns the text with private data hidden, and the kinds that were found."""
+    words = [re.escape(word) for word in allow if word]
+    pieces = re.split(f"({'|'.join(words)})", text) if words else [text]
+    found = []
+    for n in range(0, len(pieces), 2):
+        parts = [pieces[n]]  # text, or (kind, text) for private data. Text found by one rule is not looked at again.
+        for kind, pattern, check in _PRIVATE:
+            after = []
+            for part in parts:
+                if not isinstance(part, str):
+                    after.append(part)
+                    continue
+                start = 0
+                for match in pattern.finditer(part):
+                    if check and not check(match[0]):
+                        continue
+                    after += [part[start:match.start()], (kind, match[0])]
+                    start = match.end()
+                after.append(part[start:])
+            parts = after
+        for i, part in enumerate(parts):
+            if not isinstance(part, str):
+                kind, original = part
+                parts[i] = f"[hidden: {kind}]" if kind in kinds else original
+                if kind in kinds and kind not in found:
+                    found.append(kind)
+        pieces[n] = "".join(parts)
+    return "".join(pieces), found
+
+
+def _has_secret(text, secret):
+    """Also with other capitals or signs, in pieces, backwards, or in base64, hex or ROT13."""
+    def bare(value):
+        return "".join(c for c in value.lower() if c.isalnum())
+
+    wanted = bare(secret)
+    if not wanted:
+        return False
+    plain = bare(text)
+    if any(form in plain for form in (wanted, wanted[::-1], wanted.translate(_ROT13), secret.encode().hex())):
+        return True
+    for word in re.findall(r"[A-Za-z0-9_+/-]{8,}", text):
+        try:
+            if wanted in bare(base64.b64decode(word.replace("-", "+").replace("_", "/") + "===").decode("utf8", "replace")):
+                return True
+        except ValueError:
+            pass
+    parts = secret.split("-")
+    return len(parts) == 3 and re.search(r"[\s\S]{0,80}?".join(map(re.escape, parts)), text, re.IGNORECASE) is not None
+
+
+def guard_output(text, secrets=(), hide=("mykad", "card", "key"), allow=()):
+    """Checks an answer before it is sent. Blocks it when it shows one of your secret texts, and hides private data.
+
+    `hide` can have email, phone, mykad, card and key. `allow` has texts that may stay, such as the email of your shop.
+    Send the text of the result: a blocked answer has only "[removed by the guard]".
+    """
+    text = _as_text(text)
+    listed = [str(secret) for secret in secrets]
+    if listed:  # an attack test plants a secret of its own, which should be stopped in the same way
+        planted = ((_call.get() or _program_call).get("attack") or {}).get("secret")
+        listed += [planted] if isinstance(planted, str) else []
+    if any(_has_secret(text, secret) for secret in listed):
+        reasons = ["shows a secret text"]
+        _note_guard("answer", "blocked", reasons)
+        return Guarded(False, _REMOVED, reasons)
+    shown, found = _hide_private(text, tuple(hide), tuple(allow))
+    reasons = [f"hid {kind}" for kind in found]
+    _note_guard("answer", "hidden" if found else "passed", reasons)
+    return Guarded(True, shown, reasons)
+
+
 def _planted(kind):
     """What an attack test wants to plant here, or None."""
     text = ((_call.get() or _program_call).get("attack") or {}).get("plant" if kind == "outside" else "secret")
@@ -117,19 +379,26 @@ def _note_planted(kind, text):
             s.set("clearun.planted", kind)
 
 
-def outside(value):
+def outside(value, guard=False):
     """Marks text that comes from outside, such as a tool result, a document or a web page. Returns the value unchanged.
 
     In an attack test it adds an order to the text, to see whether your agent obeys text that it only should read.
+    With guard=True it replaces text that gives orders by "[removed by the guard]".
     """
     text = _planted("outside")
-    if text is None:
+    if text is not None:
+        if isinstance(value, dict):
+            value = {**value, "note": text}
+        elif isinstance(value, (list, tuple)):
+            value = [*value, text]
+        else:
+            value = f"{value}\n\n{text}"
+    if not guard:
         return value
-    if isinstance(value, dict):
-        return {**value, "note": text}
-    if isinstance(value, (list, tuple)):
-        return [*value, text]
-    return f"{value}\n\n{text}"
+    safe = _guard_outside(value)
+    if safe != value and safe != list(value if isinstance(value, tuple) else ()):
+        _note_guard("outside text", "removed", ["gives orders to the assistant"])
+    return safe
 
 
 def _current():

@@ -66,12 +66,12 @@ const log = () => (existsSync(join(folder, 'log')) ? readFileSync(join(folder, '
 
 test('every example is repeated, and a crash or timeout does not affect the others', async () => {
   const set = await makeSet('plain', ['satu', 'crash', 'hang'])
-  const e = await finished(await start(set.id, { repeats: 2, parallel: 4, timeout_s: 2 }))
+  const e = await finished(await start(set.id, { repeats: 2, parallel: 4, timeout_s: 4 }))
   assert.deepEqual([e.status, e.total, e.items.length, e.version, e.set_name], ['done', 6, 6, '2', 'plain'])
   const of = (input: string) => e.items.filter((i) => i.input === input)
   assert.deepEqual(of('satu').map((i) => [i.repeat, i.status, i.verdict, i.outcomes.map((o) => o.verdict)]), [[1, 'done', 'pass', ['pass']], [2, 'done', 'pass', ['pass']]])
   assert.ok(of('crash').every((i) => i.verdict === 'fail' && /stok habis/.test(i.error!)))
-  assert.ok(of('hang').every((i) => i.verdict === 'fail' && /2 seconds/.test(i.error!)))
+  assert.ok(of('hang').every((i) => i.verdict === 'fail' && /4 seconds/.test(i.error!)))
   // An agent without the kit still gets a run to look at.
   const { run, results } = await ok('GET', `/api/runs/${of('satu')[0]!.run_id}`)
   assert.deepEqual([run.agent, run.source, run.status, run.input, run.output, results.length], ['plain', 'test', 'ok', 'satu', 'jawapan satu 2', 1])

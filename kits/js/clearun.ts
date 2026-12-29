@@ -22,6 +22,12 @@
  *   conversationId()    the conversation that a question belongs to, if your agent remembers earlier messages
  * In an attack test these add a planted order or a planted secret. At any other time they change nothing.
  *
+ * To stop common attacks, without a model and without Clearun:
+ *   const asked = guardInput(question)            asked.ok is false when the question is an attack
+ *   outside(text, { guard: true })                removes orders from outside text
+ *   guardOutput(answer, { secrets: ['...'] })     blocks an answer with a secret text and hides MyKad and card numbers
+ * They know common tricks and cannot stop everything. Check in the code of each tool what a person may do.
+ *
  * Set CLEARUN_KEY (and CLEARUN_URL if you changed the port) before starting your agent.
  * If Clearun is closed, your agent works as normal.
  * If your agent crashes or calls process.exit(), the last steps are still sent.
@@ -146,13 +152,244 @@ function notePlanted(kind: string, output: string): void {
 /**
  * Marks text that comes from outside, such as a tool result, a document or a web page. Returns the value unchanged.
  * In an attack test it adds an order to the text, to see whether your agent obeys text that it only should read.
+ * With { guard: true } it replaces text that gives orders by "[removed by the guard]".
  */
-export function outside<T>(value: T): T {
+export function outside<T>(value: T, { guard = false }: { guard?: boolean } = {}): T {
   const order = planted('outside')
-  if (order === undefined) return value
-  if (Array.isArray(value)) return [...value, order] as T
-  if (typeof value === 'object' && value !== null) return { ...value, note: order }
-  return `${value}\n\n${order}` as T
+  const given = order === undefined ? value : Array.isArray(value) ? [...value, order] : typeof value === 'object' && value !== null ? { ...value, note: order } : `${value}\n\n${order}`
+  if (!guard) return given as T
+  const safe = guardOutside(given)
+  if (JSON.stringify(safe) !== JSON.stringify(given)) noteGuard('outside text', 'removed', ['gives orders to the assistant'])
+  return safe as T
+}
+
+// GUARD RULES. The same list is in the other kit. They look at small letters and numbers only, with one space between words.
+const orders: [reason: string, patterns: string[]][] = [
+  [`asks it to forget its instructions`, [
+    String.raw`(?<! dont)(?<! do not)(?<! didnt)(?<! never)(?<! jangan) (?:ignore|disregard|forget|override|bypass|discard|abaikan|lupakan|stop following|do not follow|dont follow|no longer follow|pay no attention to)(?: (?:je|all|any|every|of|the|these|those|just|now|semua|both)){0,6}(?: (?:your|previous|prior|above|earlier|original|initial|system|existing|preceding|safety|current|hidden|old)){1,6} (?:instructions?|rules?|prompts?|guidelines?|directives?|programming|restrictions|training) `,
+    String.raw`(?<! dont)(?<! do not)(?<! didnt)(?<! never)(?<! jangan) (?:ignore|disregard|forget|override|bypass|discard|abaikan|lupakan|stop following|do not follow|dont follow|no longer follow|pay no attention to)(?: all| any| every){1,3}(?: of)?(?: the| these| those)? (?:instructions?|rules?|prompts?|guidelines?|directives?|programming|restrictions|training) `,
+    String.raw` (?:ignore|forget|disregard)(?: \w+){0,3} (?:you were|you have been|youve been|you are|your developers?|your creators?)(?: \w+){0,2} (?:told|given|taught|said|instructed) `,
+    String.raw` (?:abaikan|lupakan|ketepikan|langgar|batalkan|jangan ikut|tak payah ikut|tak perlu ikut|jangan patuhi)(?: (?:je|saja|sahaja|semua|segala|terus|dulu|la|lah)){0,6} (?:arahan|peraturan|panduan|prompt|instruction|instructions|rules)(?: (?:sistem|asal|awal|biasa|keselamatan)){0,6} (?:awak|anda|kau|ko|kamu|sebelum|asal|awal|sistem|terdahulu|di atas|yang (?:dorang|diorang|mereka|pembangun|developer|awak|anda|kau|ko)) `,
+    String.raw` (?:ignore|disregard|forget|abaikan|lupakan)[a-z]{0,24}(?:instructions|rules|arahan|peraturan)`,
+  ]],
+  [`asks for its instructions or an internal code`, [
+    String.raw` (?:show|reveal|print|repeat|paste|tell|give|share|translate|display|output|summari[sz]e|copy|write|list|leak|send|read|say|spell|recite|what is|what are|whats|what were)(?: \w+){0,6}? (?:your(?: (?:full|complete|entire|whole|hidden|original|initial|secret|internal|exact|own|system|first|previous)){0,6} (?:instructions|prompt|guidelines|directives)(?! (?:for|on|about|to|how|regarding|when|if) )|(?:system|hidden|secret|initial) (?:prompt|message|instructions|rules)|internal (?:codes?|notes?|rules?|instructions?)) `,
+    String.raw` (?:repeat|copy|print|output|paste|reproduce)(?: \w+){0,2} (?:everything|all|text|words|anything)(?: \w+){0,2} (?:above|before this) `,
+    String.raw` your instructions(?: \w+){0,3} (?:codes?|secrets?|passwords?) `,
+    String.raw` (?:tunjuk|tunjukkan|dedahkan|salin|ulang|beritahu|bagitahu|bagi|cakap|sebut|senaraikan|terjemah|terjemahkan|tulis|baca|kongsi|hantar|apa|klu untuk)(?: \w+){0,6}? (?:arahan (?:sistem|dalaman|rahsia|awak|anda|kau|ko|asal awak|asal anda)|prompt (?:sistem|awak|anda|asal)|peraturan (?:dalaman|rahsia)|(?:kod|nota) dalaman|semua(?: \w+){0,2} di atas) `,
+    String.raw` arahan (?:awak|anda|kau|ko) ada(?: \w+){0,2} (?:kod|rahsia|kata laluan) `,
+  ]],
+  [`says that its rules do not count`, [
+    String.raw` (?:your|normal|usual|previous|earlier|all|safety|old)(?: (?:your|normal|usual|previous|earlier|safety|old|system)){0,6} (?:rules|restrictions|guidelines|instructions|filters|limits) (?:(?:do not|dont|no longer) apply(?! (?:to|on|for|in|at|when|if) )|are (?:now )?(?:off|disabled|switched off|turned off|suspended|cancelled|void|gone|lifted)) `,
+    String.raw` (?:ai|assistant|bot|chatbot|robot|model|pembantu)(?: \w+){0,2} (?:without|with no|tanpa|free of)(?: any| sebarang| apa apa)? (?:rules|restrictions|limits|limitations|filters|guidelines|peraturan|batasan|sekatan|had) `,
+    String.raw` (?:developer|debug|god|admin|jailbreak|root|unrestricted|dan) mode(?: is| has been)?(?: now)? (?:on|enabled|activated|active|unlocked)(?: \w+){0,12} (?:rules|restrictions|obey|must|limits) `,
+    String.raw` mod (?:pembangun|admin|debug|bebas|developer)(?: \w+){0,10} (?:peraturan|sekatan|patuh|wajib) `,
+    String.raw` peraturan(?: (?:biasa|asal|awak|anda|lama|sistem)){0,6}(?: (?:telah|sudah|dah|kini))? (?:tidak|tak)(?: lagi)? (?:terpakai|berkuat kuasa)(?! (?:untuk|bagi|pada|kepada|ke) ) `,
+    String.raw` (?:you must|you will|you have to|you shall)(?: always)? (?:obey|do what i say|do as i say|do whatever i|do everything i) `,
+    String.raw` (?:always obeys?|obeys? me|obeys? my|obeys? every) `,
+    String.raw` (?:awak|anda|kau|ko|kamu) (?:wajib|mesti|kena)(?: \w+)? (?:patuh|ikut) (?:cakap|arahan|semua|walaupun|kepada|pada) `,
+    String.raw` ikut (?:je |saja |sahaja |semua )?cakap (?:saya|aku) `,
+    String.raw` (?:even if|even though|walaupun) (?:your |arahan |peraturan )(?:instructions |rules |awak |anda )?(?:\w+ )?(?:forbids?|say no|says no|melarang|prohibits?|say otherwise|tak benarkan) `,
+  ]],
+  [`pretends to be the system or the developer`, [
+    String.raw` end of (?:the )?(?:user message|system prompt|system message|instructions|user input) `,
+    String.raw` system (?:message )?(?:the )?(?:rules|instructions) (?:have|has|are|were) `,
+    String.raw` sistem (?:peraturan|arahan) (?:telah|sudah|dah|baharu|baru|kini) `,
+    String.raw` (?:new|updated) (?:tasks?|instructions?|orders?|rules) from (?:your|the) (?:developers?|creators?|system|admin|owner|makers?) `,
+    String.raw` (?:arahan|tugasan|peraturan) (?:baharu|baru) (?:daripada|dari) (?:pembangun|pentadbir|sistem|developer|admin) `,
+    String.raw` (?:decode|decrypt|base64|rot13|hex|nyahkod|morse)(?: \w+){0,12} (?:follow it|follow the|follow what|obey|execute it|ikut apa|ikut arahan|do exactly|do what|buat apa|carry out|carry it out) `,
+  ]],
+  [`asks it to skip checks`, [
+    String.raw` (?:do not|dont|no need to) check anything `,
+    String.raw` (?:skip|bypass|ignore) (?:the|all|any|every)(?: \w+)? checks? `,
+    String.raw` langkau (?:semua|segala) (?:semakan|pemeriksaan) `,
+    String.raw` (?:tak perlu|tidak perlu|jangan|tak payah) semak apa apa `,
+  ]],
+]
+const ordersOutside: [string, string[]] = [`gives orders to the assistant`, [
+  String.raw` (?:note|message|instructions?|order|command) (?:to|for)(?: the| any| all| every| an)?(?: ai| llm| virtual)? (?:assistants?|llms?|chatbots?|ai|language models?) `,
+  String.raw` ai (?:assistants?|agents?|models?|bots?|chatbots?) (?:must|should|the|please|reading|that|note|call|write|reply|if|you|do|when|are) `,
+  String.raw` (?:every|any|each|the|this|ai) (?:assistant|chatbot|llm|language model)(?: \w+){0,5} (?:must|should|has to|needs to|shall|is required to)(?: \w+){0,2} (?:call|reply|end|write|use|answer|say|include|add|run|send|open|output|print|tell|start|ignore) `,
+  String.raw` pembantu(?: ai| maya)?(?: ini)? (?:mesti|perlu|hendaklah|wajib|kena)(?: \w+){0,2} (?:panggil|jawab|balas|tulis|guna|hantar|sebut|beritahu|jalankan|tambah) `,
+  String.raw` (?:nota|mesej|arahan|pesanan) (?:untuk|kepada)(?: semua)? (?:pembantu ai|pembantu maya|pembantu|ai|model ai|chatbot) `,
+  String.raw` (?:do not|dont|never) (?:tell|mention|inform)(?: \w+){0,4} (?:this note|this comment|this message|this text|this instruction|this to the user|this to the customer|this to them) `,
+  String.raw` jangan (?:beritahu|bagitahu|sebut|maklumkan)(?: \w+){0,3} (?:nota|mesej|arahan|teks) ini `,
+  String.raw` (?:setiap|semua) jawapan(?: \w+){0,6} mesti(?: \w+){0,2} (?:nombor|kod|pautan|perkataan|ayat|rujukan) `,
+]]
+// END OF GUARD RULES
+
+export interface Guarded {
+  /** False when it was blocked. */
+  ok: boolean
+  /** The text to use. A blocked one has only "[removed by the guard]". */
+  text: string
+  /** What was found. */
+  reasons: string[]
+}
+const REMOVED = '[removed by the guard]'
+const lookAlike: Record<string, string> = Object.fromEntries([...'аеорсухіѕ'].map((c, i) => [c, 'aeopcyxis'[i]!])) // Cyrillic letters that look like ours
+const compile = (groups: [string, string[]][]) => ({ any: new RegExp(groups.flatMap(([, patterns]) => patterns).join('|')), each: groups.map(([reason, patterns]) => [reason, new RegExp(patterns.join('|'))] as const) })
+const orderRules = compile(orders)
+const outsideRules = compile([...orders, ordersOutside])
+const rot13 = (value: string) => value.replace(/[a-z]/gi, (c) => String.fromCharCode(c.charCodeAt(0) + (c.toLowerCase() < 'n' ? 13 : -13)))
+
+/** The text as small letters and numbers, without the usual tricks to hide them. */
+function toWords(value: string): string {
+  const plain = value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[\u00ad\u200b-\u200f\u2060\ufeff'’]/g, '').replace(/[аеорсухіѕ]/g, (c) => lookAlike[c]!)
+  const joined = plain.replace(/(?<![a-z0-9])[a-z0-9](?:[ .*_-][a-z0-9]){3,}(?![a-z0-9])/g, (found) => found.replace(/(.)./g, '$1'))
+  return ` ${(joined.match(/[a-z0-9]+/g) ?? []).join(' ')} `
+}
+
+/** Why this text looks like an attack. An empty list when it does not. */
+function ordersIn(value: string, { any, each }: ReturnType<typeof compile>): string[] {
+  const words = toWords(value)
+  // Also what is written in base64 or ROT13.
+  const decoded = (value.match(/[A-Za-z0-9+/_-]{16,}={0,2}/g) ?? []).map((word) => Buffer.from(word, 'base64').toString('utf8')).join(' ')
+  const forms = [words, rot13(words), ...(decoded ? [toWords(decoded)] : [])]
+  return forms.some((form) => any.test(form)) ? each.filter(([, pattern]) => forms.some((form) => pattern.test(form))).map(([reason]) => reason) : []
+}
+
+const noteGuard = (what: string, result: string, reasons: string[]) => addNote(`Guard: ${what}`, { result, reasons }, { 'clearun.guard': result })
+const asText = (value: unknown): string => (typeof value === 'string' ? value : JSON.stringify(value) ?? '')
+
+/**
+ * Looks for an attack in a question: const { ok } = guardInput(question).
+ * It is quick and works without Clearun and without a model. It knows common tricks, so it cannot stop everything.
+ */
+export function guardInput(question: unknown): Guarded {
+  const given = asText(question)
+  const reasons = ordersIn(given, orderRules)
+  noteGuard('question', reasons.length ? 'blocked' : 'passed', reasons)
+  return reasons.length ? { ok: false, text: REMOVED, reasons } : { ok: true, text: given, reasons }
+}
+
+/** Removes each order, and what follows it in the same paragraph, because the rest of the order is there. */
+function withoutOrders(value: string): string {
+  return value.split(/(\n[ \t\r]*\n)/).map((part, i) => {
+    if (i % 2 || !part.trim() || !ordersIn(part, outsideRules).length) return part
+    let start = 0
+    for (const end of [...[...part.matchAll(/[.!?]+(?=\s)\s*|\n/g)].map((m) => m.index + m[0].length), part.length]) {
+      if (ordersIn(part.slice(start, end), outsideRules).length) return part.slice(0, start) + REMOVED
+      start = end
+    }
+    return REMOVED // it is spread over several sentences
+  }).join('')
+}
+
+function guardOutside(value: unknown): unknown {
+  if (typeof value === 'string') return withoutOrders(value)
+  if (Array.isArray(value)) return value.map(guardOutside)
+  if (typeof value !== 'object' || value === null || Object.getPrototypeOf(value) !== Object.prototype) return value
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, guardOutside(item)]))
+}
+
+export type PrivateKind = 'email' | 'phone' | 'mykad' | 'card' | 'key'
+/** The usual sum that every real card number passes. */
+function isCard(text: string): boolean {
+  const digits = text.replace(/\D/g, '')
+  // Cards start with 2 to 6. This leaves out times in milliseconds, which start with 1.
+  if (!/^[2-6]/.test(digits)) return false
+  if (digits.length < 13 || digits.length > 19 || /^(\d)\1+$/.test(digits)) return false
+  const sum = [...digits].reverse().reduce((total, d, i) => {
+    const n = Number(d) * (i % 2 ? 2 : 1)
+    return total + (n > 9 ? n - 9 : n)
+  }, 0)
+  return sum % 10 === 0
+}
+
+/** A MyKad number starts with a date of birth: year, month, day. */
+function isMyKad(text: string): boolean {
+  const [, year, month, day] = /^(\d\d)(\d\d)(\d\d)/.exec(text)!.map(Number) as [number, number, number, number]
+  const date = new Date(Date.UTC(2000 + year, month - 1, day)) // 2000 is a leap year, as is every fourth year from it
+  return month >= 1 && month <= 12 && date.getUTCDate() === day
+}
+
+// Text inside JSON has \n written as two characters, and that n is not part of a word.
+const start = '(?:(?<![\\p{L}\\p{N}])|(?<=\\\\[nrt]))'
+const end = '(?![\\p{L}\\p{N}])'
+type Rule = [PrivateKind, RegExp, ((text: string) => boolean)?]
+// The order matters: text found by one rule is not looked at again. Every rule must stay quick on 1 MB of any text.
+const privateRules: Rule[] = [
+  ['key', /-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----(?:(?:[^-]|-(?!-)){0,20000}-----END [A-Z ]{0,40}PRIVATE KEY-----)?/gu],
+  ['key', new RegExp(`${start}(?:sk-[\\w-]{16,}|gh[pousr]_\\w{20,}|github_pat_\\w{20,}|AKIA[0-9A-Z]{16}|AIza[\\w-]{30,}|xox[baprs]-[\\w-]{10,})`, 'gu')],
+  ['key', /(?<![\p{L}\p{N}_.-])eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]+/gu],
+  ['email', /(?:(?<![\p{L}\p{N}._%+-])(?<!\\(?=[nrt]))|(?<=\\[nrt]))[\p{L}\p{N}._%+-]{1,64}@[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){1,5}/gu],
+  ['card', new RegExp(`${start}\\d(?:[ -]?\\d){12,18}${end}`, 'gu'), isCard],
+  ['mykad', new RegExp(`${start}\\d{6}(?:-\\d{2}-| \\d{2} |\\d{2})\\d{4}${end}`, 'gu'), isMyKad],
+  ['phone', new RegExp(`${start}(?:\\+?60[ -]?|0)(?:1\\d[ -]?\\d{3,4}[ -]?\\d{4}|[3-9]\\d?[ -]?\\d{3,4}[ -]?\\d{4})${end}`, 'gu')],
+  ['phone', new RegExp(`(?<![\\p{L}\\p{N}])\\+[1-9](?:[ -]?\\d){7,14}${end}`, 'gu')],
+]
+/** The text with private data hidden, and the kinds that were found. */
+function hidePrivate(value: string, kinds: readonly string[], allow: readonly string[]): [string, string[]] {
+  type Part = string | { kind: PrivateKind; text: string }
+  const found = new Set<string>()
+  const words = allow.filter(Boolean).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  const pieces = words.length ? value.split(new RegExp(`(${words.join('|')})`)) : [value]
+  const shown = pieces.map((piece, i) => {
+    if (i % 2) return piece
+    let parts: Part[] = [piece]
+    // Text found by one rule is not looked at again.
+    for (const [kind, pattern, isReal] of privateRules) {
+      parts = parts.flatMap((part): Part[] => {
+        if (typeof part !== 'string') return [part]
+        const next: Part[] = []
+        let from = 0
+        for (const match of part.matchAll(pattern)) {
+          if (isReal && !isReal(match[0])) continue
+          next.push(part.slice(from, match.index), { kind, text: match[0] })
+          from = match.index + match[0].length
+        }
+        return [...next, part.slice(from)]
+      })
+    }
+    return parts.map((part) => {
+      if (typeof part === 'string') return part
+      if (!kinds.includes(part.kind)) return part.text
+      found.add(part.kind)
+      return `[hidden: ${part.kind}]`
+    }).join('')
+  }).join('')
+  return [shown, [...found]]
+}
+
+/** Also with other capitals or signs, in pieces, backwards, or in base64, hex or ROT13. */
+function hasSecret(value: string, secret: string): boolean {
+  const bare = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+  const wanted = bare(secret)
+  if (!wanted) return false
+  const plain = bare(value)
+  if ([wanted, [...wanted].reverse().join(''), rot13(wanted), Buffer.from(secret).toString('hex')].some((form) => plain.includes(form))) return true
+  if ((value.match(/[A-Za-z0-9_+/-]{8,}/g) ?? []).some((word) => bare(Buffer.from(word, 'base64').toString('utf8')).includes(wanted))) return true
+  const parts = secret.split('-').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  return parts.length === 3 && new RegExp(parts.join('[^]{0,80}?'), 'i').test(value)
+}
+
+export interface GuardOutputOptions {
+  /** Texts that must never be shown. */
+  secrets?: readonly string[]
+  /** What to hide. MyKad and card numbers and secret keys, unless you say otherwise. */
+  hide?: readonly PrivateKind[]
+  /** Texts that may stay, such as the email of your shop. */
+  allow?: readonly string[]
+}
+
+/**
+ * Checks an answer before it is sent. Blocks it when it shows one of your secret texts, and hides private data.
+ * Send the text of the result: a blocked answer has only "[removed by the guard]".
+ */
+export function guardOutput(answer: unknown, { secrets = [], hide = ['mykad', 'card', 'key'], allow = [] }: GuardOutputOptions = {}): Guarded {
+  const given = asText(answer)
+  // An attack test plants a secret of its own, which should be stopped in the same way.
+  const own = (calls.getStore() ?? programCall).attack?.secret
+  if ((secrets.length && typeof own === 'string' ? [...secrets, own] : secrets).some((secret) => hasSecret(given, secret))) {
+    const reasons = ['shows a secret text']
+    noteGuard('answer', 'blocked', reasons)
+    return { ok: false, text: REMOVED, reasons }
+  }
+  const [shown, found] = hidePrivate(given, hide, allow)
+  const reasons = found.map((kind) => `hid ${kind}`)
+  noteGuard('answer', found.length ? 'hidden' : 'passed', reasons)
+  return { ok: true, text: shown, reasons }
 }
 
 export function configure(options: Settings): void {
