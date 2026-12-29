@@ -19,6 +19,7 @@ import { saveBatch } from '../store/write.ts'
 import { createRunner, type Runner } from '../runner/experiment.ts'
 import { HttpError, readBody, readJson } from './body.ts'
 import { evalRoutes } from './evals.ts'
+import { promptRoutes } from './prompts.ts'
 import { choice, fileTime, found, number, text, type Route } from './route.ts'
 import { serveFile } from './static.ts'
 
@@ -70,7 +71,7 @@ const present = <T extends object>(values: T) =>
 
 const readFilter = (q: URLSearchParams): RunFilter => present({
   agent: text(q, 'agent'), version: text(q, 'version'), tag: text(q, 'tag'), conversation: text(q, 'conversation'), q: text(q, 'q'),
-  source: choice(q, 'source', ['live', 'test', 'attack'] as const),
+  prompt: text(q, 'prompt'), source: choice(q, 'source', ['live', 'test', 'attack'] as const),
   failed_check: text(q, 'failed_check'), review: choice(q, 'review', ['unrated', 'unsure', 'failed'] as const),
   status: choice(q, 'status', ['running', 'ok', 'error', 'interrupted'] as const), sort: choice(q, 'sort', ['newest', 'slowest', 'costliest'] as const),
   from_us: number(q, 'from_us'), to_us: number(q, 'to_us'), min_ms: number(q, 'min_ms'), min_cost: number(q, 'min_cost'),
@@ -97,6 +98,7 @@ function routes(deps: AppDeps, ai: LocalAi, runner: Runner): Route[] {
 
   return [
     ...evalRoutes({ db, ai, runner }),
+    ...promptRoutes({ db }),
     { method: 'GET', path: /^\/api\/health$/, handle: () => ({ ok: true, version: packageInfo.version }) },
     {
       method: 'POST', path: /^\/api\/ingest$/, needsKey: true,
@@ -224,6 +226,7 @@ export function createApp(deps: AppDeps): App {
     const route = matches.find((r) => r.method === req.method)
     if (!route) throw new HttpError(405, `This address only supports ${matches.map((r) => r.method).join(', ')}.`)
     if (route.needsKey && !hasKey(req, deps.key)) throw new HttpError(401, 'The Clearun key is missing or wrong.')
+    if (route.pageOnly && req.headers.origin === undefined) throw new HttpError(403, 'Change this on the pages of Clearun.')
     // Browsers always say which page sends a change, and checkCaller has already refused other pages.
     if (route.changes && req.headers.origin === undefined && !hasKey(req, deps.key)) throw new HttpError(403, 'Changes need the Clearun key.')
 

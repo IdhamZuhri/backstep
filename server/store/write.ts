@@ -1,4 +1,5 @@
 import type { DatabaseSync, SQLInputValue, StatementSync } from 'node:sqlite'
+import { readRefs } from '../prompts/text.ts'
 import type { RunBatch, RunIn, StepIn } from '../types.ts'
 import { transaction } from './db.ts'
 
@@ -115,6 +116,7 @@ export function saveBatch(db: DatabaseSync, batch: RunBatch, nowUs = Date.now() 
       }
       // A placeholder holds only guesses, so the real run replaces it.
       putRun(merge(old?.placeholder ? { updated_us: old.updated_us! } : old, runRow(run, nowUs)))
+      for (const { name, version } of readRefs(run.prompt_version ?? '')) sql('insert or ignore into run_prompts(run_id, name, version) values(?, ?, ?)').run(run.id, name, version)
     }
 
     for (const step of batch.steps) {

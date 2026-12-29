@@ -109,16 +109,16 @@ export interface VersionNumbers { version: number; live_runs: number; errors: nu
 export function promptNumbers(db, name: string): VersionNumbers[]
 ```
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
   - a run saved with `prompt_version: 'greeting@1, support@3'` is found by `support@3` and by `greeting@1`, not by `support@30` or `port@3`
   - `prompt_version: 'my own words'` is kept as text and adds nothing to `run_prompts`
   - a run whose version arrives only when it ends is counted once
   - `live_runs`, `errors`, `up` and `down` count only runs with source `live`
   - deleting runs also deletes their `run_prompts`; an exported and imported run is found by its version again
-- [ ] **Step 2: Run them.** Expected: FAIL.
-- [ ] **Step 3: Implement.** `saveBatch` fills `run_prompts` in the same transaction.
-- [ ] **Step 4: Run them, then the whole suite.** Expected: PASS.
-- [ ] **Step 5: Commit** `feat: find runs by prompt version`.
+- [x] **Step 2: Run them.** Expected: FAIL.
+- [x] **Step 3: Implement.** `saveBatch` fills `run_prompts` in the same transaction.
+- [x] **Step 4: Run them, then the whole suite.** Expected: PASS.
+- [x] **Step 5: Commit** `feat: find runs by prompt version`.
 
 ### Task 3: Addresses for prompts
 

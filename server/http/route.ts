@@ -14,6 +14,8 @@ export interface Route {
   needsKey?: boolean
   /** Changes data. Allowed from Clearun's own pages, or with the key. */
   changes?: boolean
+  /** Only from Clearun's own pages. The key is not enough, because every agent has it. */
+  pageOnly?: boolean
   /** The result is sent as JSON. Return undefined after answering directly. */
   handle: (call: Call) => unknown
 }

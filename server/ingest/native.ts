@@ -15,6 +15,8 @@ type Check = (value: unknown) => string | null
 const isObject = (value: unknown): value is Fields => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 const text: Check = (v) => (typeof v === 'string' ? null : 'must be text')
+/** One run can use many prompts, so this needs more room than an id. */
+const promptList: Check = (v) => (typeof v !== 'string' ? 'must be text' : v.length > 2000 ? 'must be 2000 characters or fewer' : null)
 const id: Check = (v) => (typeof v !== 'string' ? 'must be text' : v.length > 200 ? 'must be 200 characters or fewer' : null)
 const time: Check = (v) => (Number.isSafeInteger(v) && (v as number) >= 0 ? null : 'must be a whole number of microseconds')
 const count: Check = (v) => (Number.isSafeInteger(v) && (v as number) >= 0 ? null : 'must be a whole number, 0 or more')
@@ -29,7 +31,7 @@ const status = oneOf('running', 'ok', 'error')
 
 const runFields: Record<string, Check> = {
   id, agent: id, version: id, conversation_id: id, name: text, status, start_us: time, end_us: time, input: any, output: any,
-  error: text, source: oneOf('live', 'test', 'attack'), prompt_version: id, tags: texts, guess: flag,
+  error: text, source: oneOf('live', 'test', 'attack'), prompt_version: promptList, tags: texts, guess: flag,
 }
 const stepFields: Record<string, Check> = {
   id, run_id: id, parent_id: id, name: text, type: oneOf('agent', 'model', 'tool', 'search', 'other'), status, start_us: time,

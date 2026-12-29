@@ -1,7 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { InputError } from '../ingest/native.ts'
 import { NAME, NAME_RULE, variablesOf } from '../prompts/text.ts'
-import type { LiveChange, PromptDetail, PromptSummary, PromptVersion } from '../types.ts'
+import { score } from '../runner/score.ts'
+import type { ExperimentItem, LiveChange, PromptDetail, PromptSummary, PromptVersion, VersionNumbers } from '../types.ts'
 import { transaction } from './db.ts'
 
 const MAX_LETTERS = 100_000
@@ -81,4 +82,23 @@ export function hidePrompt(db: DatabaseSync, name: string, hidden: boolean): Pro
 export function fetchPrompt(db: DatabaseSync, name: string, version?: number): { name: string; version: number; text: string } | null {
   const row = db.prepare('select name, version, text from prompt_versions where name = ? and version = coalesce(?, (select live from prompts where name = ?))').get(name, version ?? null, name)
   return row ? ({ ...row } as { name: string; version: number; text: string }) : null
+}
+
+/** Newest version first. */
+export function promptNumbers(db: DatabaseSync, name: string): VersionNumbers[] {
+  const used = db.prepare(`select p.version as version, count(*) as live_runs, sum(status = 'error') as errors, coalesce(sum(thumb = 'up'), 0) as up, coalesce(sum(thumb = 'down'), 0) as down
+    from run_prompts p join runs r on r.id = p.run_id left join ratings t on t.run_id = p.run_id
+    where p.name = ? and source = 'live' group by p.version`).all(name) as unknown as Omit<VersionNumbers, 'tests'>[]
+  // A test that used two versions says nothing about either of them.
+  const tested = db.prepare(`select experiment_id as id, set_name, started_us, min(p.version) as version
+    from run_prompts p join experiment_items i on i.run_id = p.run_id join experiments e on e.id = i.experiment_id
+    where p.name = ? and e.status = 'done' group by experiment_id having min(p.version) = max(p.version) order by started_us desc, e.rowid desc`).all(name) as unknown as { id: string; set_name: string; started_us: number; version: number }[]
+  const items = db.prepare('select example_id, verdict, ms, tokens, cost from experiment_items where experiment_id = ?')
+  return db.prepare('select version from prompt_versions where name = ? order by version desc').all(name).map((row) => {
+    const version = row.version as number
+    const { live_runs, errors, up, down } = used.find((u) => u.version === version) ?? { live_runs: 0, errors: 0, up: 0, down: 0 }
+    const tests = tested.filter((t) => t.version === version).slice(0, 3)
+      .map(({ id, set_name, started_us }) => ({ id, set_name, started_us, rate: score(items.all(id) as unknown as ExperimentItem[]).rate }))
+    return { version, live_runs, errors, up, down, tests }
+  })
 }

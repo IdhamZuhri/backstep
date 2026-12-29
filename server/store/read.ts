@@ -1,3 +1,4 @@
+import { readRef } from '../prompts/text.ts'
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
 import { InputError } from '../ingest/native.ts'
 import type { AgentInfo, CompareRow, Overview, RunRow, RunSummary, Source, StepNode, StepRow } from '../types.ts'
@@ -88,6 +89,8 @@ export interface RunFilter {
   min_ms?: number
   min_cost?: number
   source?: Source
+  /** A prompt version, such as support@3. */
+  prompt?: string
   /** The id of a check, or "any". */
   failed_check?: string
   review?: 'unrated' | 'unsure' | 'failed'
@@ -182,6 +185,11 @@ export function listRuns(db: DatabaseSync, filter: RunFilter, nowUs = Date.now()
   else where.add(judged("verdict = 'fail' and check_id = ?"), filter.failed_check)
   if (filter.review === 'unsure') where.add(judged("verdict = 'unsure' and agree is null"))
   if (filter.review === 'unrated') where.add("status in ('ok', 'error') and id not in (select run_id from ratings where thumb is not null)")
+  if (filter.prompt !== undefined) {
+    const ref = readRef(filter.prompt)
+    if (!ref) throw new InputError('Write a prompt version like support@3.')
+    where.add('id in (select run_id from run_prompts where name = ? and version = ?)', ref.name, ref.version)
+  }
   if (filter.q) where.search(filter.q)
 
   const key = sortKeys[filter.sort ?? 'newest']

@@ -6,7 +6,12 @@ import { DatabaseSync } from 'node:sqlite'
 import { after, test } from 'node:test'
 import { fill, readRef, variablesOf } from '../server/prompts/text.ts'
 import { migrations, openDb } from '../server/store/db.ts'
-import { fetchPrompt, getPrompt, hidePrompt, listPrompts, savePrompt, setLive, undoLive } from '../server/store/prompts.ts'
+import { saveRating } from '../server/store/evals.ts'
+import { fetchPrompt, getPrompt, hidePrompt, listPrompts, promptNumbers, savePrompt, setLive, undoLive } from '../server/store/prompts.ts'
+import { listRuns } from '../server/store/read.ts'
+import { deleteRuns, exportRuns, importRuns } from '../server/store/transfer.ts'
+import { saveBatch } from '../server/store/write.ts'
+import type { RunIn } from '../server/types.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'clearun prompts '))
 after(() => rmSync(root, { recursive: true, force: true }))
@@ -80,4 +85,39 @@ test('a version 5 database is upgraded with its data', () => {
   assert.deepEqual([db.prepare('select id, prompt from experiments').get()], [Object.assign(Object.create(null), { id: 'e', prompt: null })])
   assert.ok(existsSync(`${path}.backup-5`))
   db.close()
+})
+
+const run = (id: string, over: Partial<RunIn> = {}): RunIn => ({ id, agent: 'a', status: 'ok', start_us: 1, end_us: 2, ...over })
+
+test('runs are found by the versions they used', () => {
+  const db = openDb(':memory:')
+  saveBatch(db, {
+    runs: [run('both', { prompt_version: 'greeting@1, support@3' }), run('other', { prompt_version: 'support@30' }), run('words', { prompt_version: 'my own words' }), run('none')],
+    steps: [],
+  })
+  const ids = (prompt: string) => listRuns(db, { prompt }).runs.map((r) => r.id)
+  assert.deepEqual([ids('support@3'), ids('greeting@1'), ids('port@3'), ids('support@30')], [['both'], ['both'], [], ['other']])
+  assert.throws(() => ids('support'), /support@3/)
+  assert.equal(db.prepare("select prompt_version from runs where id = 'words'").get()!.prompt_version, 'my own words')
+  assert.equal(db.prepare('select count(*) as n from run_prompts').get()!.n, 3)
+
+  const file = exportRuns(db, ['both'])
+  deleteRuns(db, { ids: ['both', 'other', 'words', 'none'] })
+  assert.equal(db.prepare('select count(*) as n from run_prompts').get()!.n, 0)
+  importRuns(db, file)
+  assert.deepEqual(ids('support@3'), ['both'])
+})
+
+test('numbers for each version come from real use', () => {
+  const db = openDb(':memory:')
+  for (const text of ['one', 'two']) savePrompt(db, { name: 'p', text })
+  const over = { prompt_version: 'p@2' }
+  saveBatch(db, { runs: [run('a', { status: 'running', end_us: null })], steps: [] })
+  saveBatch(db, { runs: [run('a', over), run('b', { ...over, status: 'error' }), run('c', { ...over, source: 'test' }), run('d', { prompt_version: 'p@1' })], steps: [] })
+  saveBatch(db, { runs: [run('a', over)], steps: [] })
+  for (const [id, thumb] of [['a', 'up'], ['b', 'down'], ['c', 'up']] as const) saveRating(db, { run_id: id, thumb, note: '', corrected: '' })
+  assert.deepEqual(promptNumbers(db, 'p'), [
+    { version: 2, live_runs: 2, errors: 1, up: 1, down: 1, tests: [] },
+    { version: 1, live_runs: 1, errors: 0, up: 0, down: 0, tests: [] },
+  ])
 })
