@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import type { AgentInfo } from '../../server/types.ts'
 import { useData, useOffline, withQuery } from './api.ts'
+import { AttackReport } from './pages/AttackReport.tsx'
 import { Checks } from './pages/Checks.tsx'
 import { Compare } from './pages/Compare.tsx'
 import { Conversation } from './pages/Conversation.tsx'
@@ -12,6 +13,7 @@ import { Prompts } from './pages/Prompts.tsx'
 import { Review } from './pages/Review.tsx'
 import { Run } from './pages/Run.tsx'
 import { Runs } from './pages/Runs.tsx'
+import { Security } from './pages/Security.tsx'
 import { Settings } from './pages/Settings.tsx'
 import { Tests } from './pages/Tests.tsx'
 import { TestSet } from './pages/TestSet.tsx'
@@ -47,12 +49,14 @@ function Page({ path, agents }: { path: string; agents: AgentInfo[] | undefined 
   if (path === '/prompts') return <Prompts />
   if (path === '/playground') return <Playground />
   if (section === 'prompts' && id && !rest.length) return <Prompt key={id} name={id} missing={<NotFound />} />
+  if (path === '/security') return <Security agents={agents} />
+  if (section === 'security' && id && !rest.length) return <AttackReport key={id} id={id} missing={<NotFound />} />
   if (path === '/settings') return <Settings agents={agents} />
   if (path === '/compare') return <Compare missing={<NotFound />} />
   return <NotFound />
 }
 
-const menu = [['/', 'Overview', 'overview'], ['/runs', 'Runs', 'runs'], ['/tests', 'Tests', 'tests'], ['/prompts', 'Prompts', 'prompts'], ['/settings', 'Settings', 'settings']] as const
+const menu = [['/', 'Overview', 'overview'], ['/runs', 'Runs', 'runs'], ['/tests', 'Tests', 'tests'], ['/prompts', 'Prompts', 'prompts'], ['/security', 'Security', 'security'], ['/settings', 'Settings', 'settings']] as const
 
 export function App() {
   const { path, query } = useAddress()

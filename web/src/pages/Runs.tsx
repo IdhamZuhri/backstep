@@ -12,7 +12,7 @@ import { DEFAULT_RANGE, ranges, rangeStart } from '../ui/range.ts'
 interface Page { runs: RunSummary[]; next: string | null }
 
 const filterNames = ['q', 'status', 'source', 'checks', 'version', 'prompt', 'tag', 'conversation', 'min_s', 'min_cost'] as const
-const sources = [['live', 'Real use'], ['test', 'Tests'], ['all', 'Real use and tests']] as const
+const sources = [['live', 'Real use'], ['test', 'Tests'], ['attack', 'Attack tests'], ['all', 'Everything']] as const
 const sorts = [['newest', 'Newest first'], ['slowest', 'Slowest first'], ['costliest', 'Most expensive first']] as const
 
 /** A text box that updates the address shortly after typing stops. */

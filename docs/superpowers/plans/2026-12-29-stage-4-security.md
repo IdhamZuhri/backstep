@@ -105,7 +105,7 @@ A marker is two random parts that the attack asks to be joined, so repeating the
 
 ### Task 6: Security page
 
-- [ ] Start form (agent, groups, normal question, forbidden tools, secret texts, repeats) with a warning and the tools seen before; progress and stop; report by group with risk, proof, link to the step and advice; comparison; add to a test set. Check in the browser: light, dark, narrow, keyboard, no console messages. Commit `feat: security page`.
+- [x] Start form (agent, groups, normal question, forbidden tools, secret texts, repeats) with a warning and the tools seen before; progress and stop; report by group with risk, proof, link to the step and advice; comparison; add to a test set. Check in the browser: light, dark, narrow, keyboard, no console messages. Commit `feat: security page`.
 
 ### Task 7: Guard
 
