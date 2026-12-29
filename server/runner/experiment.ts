@@ -65,6 +65,8 @@ export function createRunner({ db, ai, key, url, traceWaitMs = 3000 }: RunnerDep
   /** Experiments of one agent wait for each other, so they do not disturb each other's speed or data. */
   const queues = new Map<string, Promise<void>>()
   const open = new Map<string, { stop: AbortController; done: Promise<void> }>()
+  /** Single questions that are being tried now. */
+  const tries = new Map<AbortController, Promise<unknown>>()
 
   /** Asks the agent and makes sure there is a finished run to look at, also when the agent does not use the kit. */
   async function ask(target: Target, agent: string, input: unknown, runId: string, version: string | null, timeoutMs: number, signal: AbortSignal, traceWait: () => number): Promise<Reply> {
@@ -96,8 +98,19 @@ export function createRunner({ db, ai, key, url, traceWaitMs = 3000 }: RunnerDep
 
     const setStatus = (item: (typeof items)[number], status: string) =>
       db.prepare('update experiment_items set status = ? where experiment_id = ? and example_id = ? and repeat = ?').run(status, id, item.example_id!, item.repeat!)
+    /** Whatever goes wrong with one answer, the others still get their turn. */
     const one = async (item: (typeof items)[number]) => {
       setStatus(item, 'running')
+      try {
+        await answer(item)
+      } catch (problem) {
+        if (signal.aborted) return
+        const error = `Clearun could not work with this answer: ${(problem as Error).message}`
+        db.prepare("update runs set status = 'error', error = ?, end_us = coalesce(end_us, ?) where id = ?").run(error, nowUs(), item.run_id!)
+        db.prepare("update experiment_items set status = 'done', verdict = 'fail', error = ?, outcomes = '[]' where experiment_id = ? and example_id = ? and repeat = ?").run(error, id, item.example_id!, item.repeat!)
+      }
+    }
+    const answer = async (item: (typeof items)[number]) => {
       const runId = item.run_id as string
       const reply = await ask(target, e.agent, JSON.parse(item.input as string), runId, e.version, e.timeout_s * 1000, signal, () => (silent >= 2 ? QUIET_WAIT_MS : traceWaitMs))
       if (signal.aborted) return
@@ -175,13 +188,19 @@ export function createRunner({ db, ai, key, url, traceWaitMs = 3000 }: RunnerDep
   return {
     start, stop,
     /** Ends every program that was started for a test. */
-    stopAll: async () => void (await Promise.all([...open.keys()].map(stop))),
+    stopAll: async () => {
+      for (const control of tries.keys()) control.abort()
+      await Promise.all([...[...open.keys()].map(stop), ...tries.values()])
+    },
     /** One question without checks, to see whether the agent can be reached. */
     async tryTarget(agent: string, input: unknown): Promise<Reply & { run_id: string; steps: number }> {
       const target = getTarget(db, agent)
       if (!target) throw new InputError(`Tell Clearun how to reach ${agent} first.`)
       const runId = randomUUID().replaceAll('-', '')
-      const reply = await ask(target, agent, input, runId, null, 120_000, new AbortController().signal, () => traceWaitMs)
+      const control = new AbortController()
+      const asking = ask(target, agent, input, runId, null, 120_000, control.signal, () => traceWaitMs)
+      tries.set(control, asking.catch(() => undefined))
+      const reply = await asking.finally(() => tries.delete(control))
       return { ...reply, run_id: runId, steps: getRun(db, runId)?.run.step_count ?? 0 }
     },
   }

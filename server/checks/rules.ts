@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import vm from 'node:vm'
 import type { RunRow, StepNode } from '../types.ts'
 import { findPrivate } from './private.ts'
-import type { Check, Outcome, PrivateKind, Verdict } from './types.ts'
+import type { Check, CheckKind, Outcome, PrivateKind, Verdict } from './types.ts'
 
 const PATTERN_MS = 200
 
@@ -38,6 +38,8 @@ const short = (text: string, max = 200) => (text.length > max ? `${text.slice(0,
 const typeOf = (value: unknown) =>
   typeof value === 'string' ? 'text' : typeof value === 'number' ? 'number' : typeof value === 'boolean' ? 'true/false' : Array.isArray(value) ? 'list' : isObject(value) ? 'object' : 'empty'
 
+const needsSteps = new Set<CheckKind>(['tool_used', 'tool_not_used', 'tools_in_order', 'no_repeats', 'max_steps'])
+
 /** Judges a run without AI. `expected` is null when the example has no expected answer. */
 export function runRule(check: Check, run: RunRow, tree: StepNode[], expected: unknown): Outcome {
   const { config: c } = check
@@ -48,11 +50,15 @@ export function runRule(check: Check, run: RunRow, tree: StepNode[], expected: u
   const answer = toText(run.output)
   const atMost = (value: number, unit: string) => decide(value <= (c.limit as number), `${value} ${unit}, limit ${c.limit}`, `${value} ${unit}, but the limit is ${c.limit}`)
 
+  // The kits always send at least one step, so none at all means that nobody knows what the agent did.
+  if (run.step_count === 0 && needsSteps.has(check.kind)) return result('not_judged', 'No steps arrived from the agent, so this cannot be checked. Use the kit in your agent to send them.')
+
   switch (check.kind) {
     case 'equals': {
       if (expected === null || expected === undefined) return result('not_judged', 'This example has no expected answer.')
       const plain = (value: unknown) => (c.exact_case ? toText(value).trim() : toText(value).trim().toLowerCase())
-      const same = plain(run.output) === plain(expected) || isDeepStrictEqual(sorted(readJsonText(run.output) ?? 0), sorted(readJsonText(expected)))
+      const [given, wanted] = [readJsonText(run.output), readJsonText(expected)]
+      const same = plain(run.output) === plain(expected) || (given !== undefined && given !== null && isDeepStrictEqual(sorted(given), sorted(wanted)))
       return decide(same, 'Same as the expected answer', `The answer is "${short(answer)}"`)
     }
     case 'contains': {

@@ -52,7 +52,7 @@ Add `--fault loop`, `--fault wrong-tool`, `--fault invented-policy` or `--fault 
 
 To test your own agent, tell Clearun how to reach it in **Settings**: a command that is started for each question, or an address. Both are one line with the kit: `serve(answer)`. To make a test set, select real runs and choose **Add to test set**.
 
-The same test set can block a bad change from the command line. It exits with 1 if the score is below `--min`, or if it is worse than an earlier result:
+The same test set can block a bad change from the command line. It exits with 1 if the score is below `--min`, or if it is worse than an earlier result, and with 2 if some examples could not be judged:
 
 ```bash
 npm run evals -- "Shop support" --agent-version 1.1 --min 90

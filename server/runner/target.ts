@@ -37,8 +37,8 @@ function readReply(text: string): Reply | null {
   try {
     const value: unknown = JSON.parse(text)
     if (typeof value !== 'object' || value === null) return null
+    if ('error' in value && value.error) return { error: typeof value.error === 'string' ? value.error : JSON.stringify(value.error) }
     if ('output' in value) return { output: value.output }
-    if ('error' in value) return { error: String(value.error) }
   } catch {
     // Not JSON.
   }

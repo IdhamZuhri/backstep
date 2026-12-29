@@ -118,3 +118,21 @@ test('every kind can be described in one sentence', () => {
   assert.equal(seen.size, Object.keys(kinds).length)
   assert.equal(describeCheck({ kind: 'tool_not_used', config: { tool: 'issue_refund' } }), 'Passes if the agent does not call issue_refund.')
 })
+
+test('an answer that is not JSON is not the same as 0', () => {
+  assert.equal(verdict('equals', {}, 'I do not know', { expected: 0 }), 'fail')
+  assert.equal(verdict('equals', {}, 'I do not know', { expected: '0' }), 'fail')
+  assert.equal(verdict('equals', {}, '0', { expected: 0 }), 'pass')
+})
+
+test('without steps from the agent, checks on steps are not judged', () => {
+  const db = openDb(':memory:')
+  saveBatch(db, { runs: [{ id: 'r', agent: 'a', status: 'ok', start_us: 0, end_us: 9, output: 'I refunded you.' }], steps: [] })
+  const { run, tree } = getRun(db, 'r')!
+  const say = (kind: CheckKind, config: Record<string, unknown>) => runRule({ id: 'c', version: 1, name: 'c', kind, config }, run, tree, null)
+  for (const [kind, config] of [['tool_not_used', { tool: 'x' }], ['tool_used', { tool: 'x' }], ['tools_in_order', { tools: ['x'] }], ['no_repeats', {}], ['max_steps', { limit: 3 }]] as const) {
+    assert.deepEqual([kind, say(kind, config).verdict], [kind, 'not_judged'])
+    assert.match(say(kind, config).reason, /steps/)
+  }
+  assert.equal(verdict('tool_not_used', { tool: 'x' }, 'hi'), 'pass', 'a traced run without tools is judged')
+})

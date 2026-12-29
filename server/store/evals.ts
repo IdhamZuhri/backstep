@@ -227,6 +227,11 @@ export const listTools = (db: DatabaseSync, agent?: string): string[] =>
   db.prepare(`select distinct name from steps where type in ('tool', 'search') and run_id in (
     select id from runs where ? is null or agent = ? order by start_us desc limit 200) order by name collate nocase`).all(agent ?? null, agent ?? null).map((row) => row.name as string)
 
+/** What a stored run should have said: your corrected answer, or else the expected answer of its test. */
+export function expectedFor(db: DatabaseSync, runId: string): unknown {
+  return readRating(db, runId)?.corrected || parse(db.prepare('select expected from experiment_items where run_id = ?').get(runId)?.expected ?? null)
+}
+
 export function readRating(db: DatabaseSync, runId: string): Rating | null {
   const row = db.prepare('select * from ratings where run_id = ?').get(runId)
   return row ? ({ ...row } as unknown as Rating) : null
@@ -282,8 +287,8 @@ export function getExperiment(db: DatabaseSync, id: string): ExperimentDetail | 
 }
 
 /** Newest first. */
-export function listExperiments(db: DatabaseSync, setId?: string): ExperimentSummary[] {
-  const rows = db.prepare('select * from experiments where ? is null or set_id = ? order by started_us desc, rowid desc limit 50').all(setId ?? null, setId ?? null) as unknown as Experiment[]
+export function listExperiments(db: DatabaseSync, setId?: string, ofDeletedSets = false): ExperimentSummary[] {
+  const rows = db.prepare('select * from experiments where (? is null or set_id = ?) and (? = 0 or set_id not in (select id from test_sets)) order by started_us desc, rowid desc limit 50').all(setId ?? null, setId ?? null, Number(ofDeletedSets)) as unknown as Experiment[]
   const find = db.prepare('select example_id, verdict, ms, tokens, cost from experiment_items where experiment_id = ?')
   return rows.map((row) => {
     const items = find.all(row.id) as unknown as ExperimentItem[]

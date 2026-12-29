@@ -22,7 +22,7 @@ export function Review() {
   const [queue, setQueue] = useState<Page & { list: List } | null>(null)
   const [at, setAt] = useState(0)
   const [problem, setProblem] = useState('')
-  const [press, setPress] = useState<{ thumb: 'up' | 'down'; at: number } | null>(null)
+  const [press, setPress] = useState<{ runId: string; thumb: 'up' | 'down'; at: number } | null>(null)
   // Tests are judged by their checks, so only real use has to be rated by hand.
   const path = (cursor?: string) => withQuery('/api/runs', { review: list, source: list === 'unrated' ? 'live' : undefined, limit: 50, cursor })
 
@@ -30,6 +30,7 @@ export function Review() {
     let old = false
     setQueue(null)
     setAt(0)
+    setPress(null)
     setProblem('')
     get<Page>(path()).then((page) => void (old || setQueue({ ...page, list })), (error: ApiError) => void (old || setProblem(error.message)))
     return () => void (old = true)
@@ -62,7 +63,7 @@ export function Review() {
       const key = event.key.toLowerCase()
       if (key === 'j') void move(1)
       else if (key === 'k') void move(-1)
-      else if (data && (key === '1' || key === '2')) setPress({ thumb: key === '1' ? 'up' : 'down', at: Date.now() })
+      else if (data && (key === '1' || key === '2')) setPress({ runId: data.run.id, thumb: key === '1' ? 'up' : 'down', at: Date.now() })
       else if (key === 'n') {
         event.preventDefault()
         document.getElementById(NOTE_ID)?.focus()
@@ -98,7 +99,7 @@ export function Review() {
             <h2>Answer</h2>{data.run.error && <Notice kind="error">{data.run.error}</Notice>}<Value value={data.run.output} />
           </section>
           <div>
-            <RatingForm key={data.run.id} runId={data.run.id} rating={data.rating} onSaved={detail.reload} keys press={press} />
+            <RatingForm key={data.run.id} runId={data.run.id} rating={data.rating} onSaved={detail.reload} keys press={press?.runId === data.run.id ? press : null} />
             <ChecksPanel key={`checks ${data.run.id}`} run={data.run} results={data.results} reload={detail.reload} />
           </div>
         </div>

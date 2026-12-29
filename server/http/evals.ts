@@ -5,8 +5,8 @@ import { checkRun, judgeRun } from '../checks/run.ts'
 import { readRule } from '../checks/types.ts'
 import type { LocalAi } from '../local-ai/ollama.ts'
 import {
-  addExampleFromRun, archiveCheck, deleteExperiment, deleteTarget, deleteTestSet, exportTestSet, getCheck, getExperiment, getTarget, getTestSet, importTestSet, judgeAccuracy, listChecks, listExperiments, listTestSets, listTools,
-  readRating, saveCheck, saveRating, saveTarget, saveTestSet, setAgreement, type TestSetIn,
+  addExampleFromRun, archiveCheck, deleteExperiment, deleteTarget, deleteTestSet, expectedFor, exportTestSet, getCheck, getExperiment, getTarget, getTestSet, importTestSet, judgeAccuracy, listChecks, listExperiments, listTestSets, listTools,
+  saveCheck, saveRating, saveTarget, saveTestSet, setAgreement, type TestSetIn,
 } from '../store/evals.ts'
 import type { ExperimentIn, Runner } from '../runner/experiment.ts'
 import { transaction } from '../store/db.ts'
@@ -47,8 +47,7 @@ export function evalRoutes({ db, ai, runner }: EvalDeps): Route[] {
     jobs = jobs.then(async () => {
       for (const id of runs) {
         try {
-          // Your corrected answer is the best expected answer there is.
-          await checkRun(db, ai, id, checks, readRating(db, id)?.corrected || null)
+          await checkRun(db, ai, id, checks, expectedFor(db, id))
         } catch (error) {
           console.error(`Could not check run ${id}.`, error)
         }
@@ -75,7 +74,7 @@ export function evalRoutes({ db, ai, runner }: EvalDeps): Route[] {
         const rule = readRule(body)
         if (typeof rule === 'string') throw new HttpError(400, rule)
         const runId = String(body.run_id)
-        const results = await judgeRun(db, ai, runId, [{ id: 'try', version: 1, name: 'try', ...rule }], readRating(db, runId)?.corrected || null)
+        const results = await judgeRun(db, ai, runId, [{ id: 'try', version: 1, name: 'try', ...rule }], expectedFor(db, runId))
         return found(results, 'Run')[0]!.outcome
       },
     },
@@ -139,7 +138,7 @@ export function evalRoutes({ db, ai, runner }: EvalDeps): Route[] {
     },
 
     { method: 'POST', path: /^\/api\/experiments$/, changes: true, handle: async ({ req }) => ({ id: runner.start((await readFields(req)) as unknown as ExperimentIn) }) },
-    { method: 'GET', path: /^\/api\/experiments$/, handle: ({ query }) => listExperiments(db, text(query, 'set_id')) },
+    { method: 'GET', path: /^\/api\/experiments$/, handle: ({ query }) => listExperiments(db, text(query, 'set_id'), query.has('deleted_sets')) },
     {
       method: 'GET', path: /^\/api\/experiments\/([^/]+)\/compare$/,
       handle: ({ params, query }) => {

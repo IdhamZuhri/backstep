@@ -1,14 +1,15 @@
 /**
  * Runs a test set from the command line, for example before you accept a change:
  *   npm run evals -- "Shop support" --agent-version 1.1 --min 90
- * Exit code 0: good enough. 1: below --min, or worse than --compare-with. 2: could not be tested.
+ * Exit code 0: good enough. 1: below --min, or worse than --compare-with. 2: could not be tested,
+ * or some examples were never clearly judged (accept that with --allow-unsure).
  */
 import { setTimeout as sleep } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import { loadConfig } from './config.ts'
 import type { Comparison, ExperimentDetail, ExperimentSummary, TestSetSummary } from './types.ts'
 
-const USAGE = 'Usage: npm run evals -- "<test set>" [--agent-version 1.1] [--min 90] [--repeats 3] [--parallel 1] [--compare-with <experiment id>]'
+const USAGE = 'Usage: npm run evals -- "<test set>" [--agent-version 1.1] [--min 90] [--repeats 3] [--parallel 1] [--compare-with <experiment id>] [--allow-unsure]'
 
 function fail(message: string): never {
   console.error(message)
@@ -19,7 +20,7 @@ function readOptions() {
   try {
     const { values, positionals } = parseArgs({
       allowPositionals: true,
-      options: { 'agent-version': { type: 'string' }, min: { type: 'string' }, repeats: { type: 'string' }, parallel: { type: 'string' }, 'compare-with': { type: 'string' } },
+      options: { 'agent-version': { type: 'string' }, min: { type: 'string' }, repeats: { type: 'string' }, parallel: { type: 'string' }, 'compare-with': { type: 'string' }, 'allow-unsure': { type: 'boolean' } },
     })
     const number = (name: 'min' | 'repeats' | 'parallel', other: number) => {
       const value = values[name] === undefined ? other : Number(values[name])
@@ -27,7 +28,7 @@ function readOptions() {
       return value
     }
     if (positionals.length !== 1) throw new Error('Give the name of one test set.')
-    return { name: positionals[0]!, version: values['agent-version'], min: number('min', 100), repeats: number('repeats', 3), parallel: number('parallel', 1), before: values['compare-with'] }
+    return { name: positionals[0]!, version: values['agent-version'], min: number('min', 100), repeats: number('repeats', 3), parallel: number('parallel', 1), before: values['compare-with'], allowUnsure: values['allow-unsure'] }
   } catch (error) {
     return fail(`${(error as Error).message}\n${USAGE}`)
   }
@@ -86,4 +87,6 @@ if (options.before) {
 }
 if (status === 'stopped') fail('The experiment was stopped before it finished.')
 if (score.rate === null) fail('Nothing could be judged, so this is not a pass.')
-process.exitCode = score.rate * 100 < options.min || worse ? 1 : 0
+// A little room, because 0.58 * 100 is just under 58 for a computer.
+if (score.rate * 100 < options.min - 1e-9 || worse) process.exitCode = 1
+else if (score.unsure && !options.allowUnsure) fail(`${score.unsure} ${score.unsure === 1 ? 'example was' : 'examples were'} never clearly judged, so this is not a pass. Is the local AI running? Use --allow-unsure to accept it.`)

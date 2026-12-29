@@ -164,3 +164,56 @@ test('experiments are listed with their score and compared', async () => {
   assert.deepEqual([c.result, c.rows.length, c.not_compared, c.before.version, c.after.version], ['no clear difference', 2, 0, '1', '2'])
   assert.equal((await call('GET', `/api/experiments/${second.id}/compare?before=nope`)).status, 404)
 })
+
+test('an answer that cannot be saved fails only its own example', async () => {
+  writeFileSync(join(folder, 'deep.mjs'), `
+let text = ''; for await (const part of process.stdin) text += part
+const { input } = JSON.parse(text)
+console.log(input === 'deep' ? '{"output":' + '['.repeat(20000) + ']'.repeat(20000) + '}' : JSON.stringify({ output: 'jawapan' }))`)
+  const set = await makeSet('deep', ['satu', 'deep', 'dua'], 'deep.mjs')
+  const e = await finished(await start(set.id))
+  assert.deepEqual([e.status, ...e.items.map((i) => i.verdict)], ['done', 'pass', 'fail', 'pass'])
+  assert.match(e.items[1]!.error!, /answer/)
+  assert.equal((await ok('GET', `/api/runs/${e.items[1]!.run_id}`)).run.status, 'error')
+})
+
+test('a stored test run is checked again with its own expected answer', async () => {
+  const set = await makeSet('again', ['satu'])
+  await ok('PUT', '/api/test-sets', { ...set, examples: [{ input: 'satu', expected: 'lain', checks: [answers] }] })
+  const [item] = (await finished(await start(set.id))).items
+  const check = await ok('PUT', '/api/checks', { name: 'Same', kind: 'equals' })
+  assert.equal((await ok('POST', '/api/checks/try', { kind: 'equals', run_id: item!.run_id })).verdict, 'fail')
+  await ok('POST', '/api/runs/check', { run_ids: [item!.run_id], check_ids: [check.id] })
+  while ((await ok('GET', '/api/ai')).checking) await sleep(10)
+  assert.equal((await ok('GET', `/api/runs/${item!.run_id}`)).results.find((r: { check_id: string }) => r.check_id === check.id).verdict, 'fail')
+})
+
+test('results of a deleted test set can still be found', async () => {
+  const set = await makeSet('gone', ['satu'])
+  const { id } = await finished(await start(set.id))
+  const lost = async () => (await ok('GET', '/api/experiments?deleted_sets=1')).map((e: { id: string }) => e.id)
+  assert.equal((await lost()).includes(id), false)
+  await ok('DELETE', `/api/test-sets/${set.id}`)
+  assert.equal((await lost()).includes(id), true)
+})
+
+test('closing Clearun also ends an agent that is only being tried', async () => {
+  const other = await startApp({ ai, traceWaitMs: 100 })
+  const headers = { authorization: `Bearer ${KEY}` }
+  writeFileSync(join(folder, 'wait.mjs'), "import { writeFileSync } from 'node:fs'; writeFileSync('pid', String(process.pid)); setInterval(() => {}, 1000)")
+  await send(other.port, 'PUT', '/api/targets/w', headers, JSON.stringify({ kind: 'command', command: 'node wait.mjs', folder }))
+  const trying = send(other.port, 'POST', '/api/targets/w/try', headers, '{}')
+  while (!existsSync(join(folder, 'pid')) || !readFileSync(join(folder, 'pid'), 'utf8')) await sleep(20)
+  const pid = Number(readFileSync(join(folder, 'pid'), 'utf8'))
+  await other.stopTests()
+  for (let i = 0; i < 40; i++) {
+    try { process.kill(pid, 0) } catch { break }
+    await sleep(50)
+  }
+  const alive = () => process.kill(pid, 0)
+  try { assert.throws(alive) } finally {
+    try { process.kill(pid) } catch { /* already gone */ }
+    await trying
+    await other.close()
+  }
+})

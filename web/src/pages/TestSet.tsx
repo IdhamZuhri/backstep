@@ -1,8 +1,8 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { describeCheck } from '../../../server/checks/describe.ts'
 import { kinds, type Check, type CheckRule } from '../../../server/checks/types.ts'
 import type { AgentInfo, Example, ExperimentSummary, Target, TestSet as TestSetData } from '../../../server/types.ts'
-import { change, useData, withQuery } from '../api.ts'
+import { change, get, useData, withQuery } from '../api.ts'
 import { draftOf, RuleFields, ruleOf, useTools } from '../evals/CheckForm.tsx'
 import { fromText, toText } from '../evals/fields.ts'
 import { aiProblem, ChooseChecks, TargetForm, useAi } from '../evals/shared.tsx'
@@ -14,6 +14,7 @@ import { Notice, Select, usePageTitle } from '../ui/parts.tsx'
 import { versionName } from './Tests.tsx'
 
 type Draft = Omit<Example, 'id'> & { id?: string }
+type Update = Omit<Partial<TestSetData>, 'examples'> & { examples?: Draft[] }
 
 function ExampleForm({ example, tools, onSave, onCancel, onDelete }: {
   example?: Example; tools: string[]; onSave: (example: Draft) => Promise<unknown>; onCancel: () => void; onDelete?: () => void
@@ -122,15 +123,31 @@ export function TestSet({ id, agents, missing }: { id: string; agents: AgentInfo
   const tools = useTools(set?.agent)
   const [open, setOpen] = useState<string | null>(null) // an example id, 'new', 'run' or 'name'
   const [name, setName] = useState('')
+  const [ticked, setTicked] = useState<string[] | null>(null)
+  const saving = useRef<Promise<unknown>>(Promise.resolve())
   const { busy, run, result } = useAction()
   usePageTitle(set?.name ?? 'Test set')
   if (error?.status === 404) return missing
   if (!set || !checks) return error && error.status !== 0 ? <Notice kind="error">{error.message}</Notice> : null
 
-  const save = async (over: Omit<Partial<TestSetData>, 'examples'> & { examples?: Draft[] }) => {
-    await change('PUT', '/api/test-sets', { ...set, ...over })
+  /** One save after another, each on top of the newest data, so no save can undo another. */
+  const store = (update: (now: TestSetData) => Update) => {
+    const next = saving.current.then(async () => {
+      const now = await get<TestSetData>(`/api/test-sets/${encodeURIComponent(id)}`)
+      await change('PUT', '/api/test-sets', { ...now, ...update(now) })
+      reload()
+    })
+    saving.current = next.catch(() => undefined)
+    return next
+  }
+  const save = async (update: (now: TestSetData) => Update) => {
+    await store(update)
     setOpen(null)
-    reload()
+  }
+  /** Leaves an open form alone. */
+  const choose = (check_ids: string[]) => {
+    setTicked(check_ids)
+    void run(() => store(() => ({ check_ids }))).then((saved) => void (saved || setTicked(null)))
   }
   const remove = () => run(async () => {
     await change('DELETE', `/api/test-sets/${encodeURIComponent(id)}`, {})
@@ -142,7 +159,7 @@ export function TestSet({ id, agents, missing }: { id: string; agents: AgentInfo
       <nav className="crumbs" aria-label="Breadcrumb"><Link to="/tests">Tests</Link><span aria-hidden="true">/</span><span>{set.agent}</span></nav>
       <header className="page-head">
         {open === 'name' ? (
-          <form className="fields-row" onSubmit={(event) => { event.preventDefault(); void run(() => save({ name })) }}>
+          <form className="fields-row" onSubmit={(event) => { event.preventDefault(); void run(() => save(() => ({ name }))) }}>
             <TextField label="Name" value={name} onChange={setName} required />
             <button type="submit" className="button primary" disabled={busy}>Save</button>
             <button type="button" className="button" onClick={() => setOpen(null)}>Cancel</button>
@@ -152,7 +169,7 @@ export function TestSet({ id, agents, missing }: { id: string; agents: AgentInfo
           <button type="button" className="button primary" disabled={open === 'run' || !set.examples.length} onClick={() => setOpen('run')}>Run tests</button>
           <button type="button" className="button" onClick={() => { setName(set.name); setOpen('name') }}>Rename</button>
           <a className="button" href={`/api/test-sets/${encodeURIComponent(id)}/export`} download>Export</a>
-          <Confirm label="Delete" question="Delete this test set for good? Its results stay." disabled={busy} onYes={remove} />
+          <Confirm label="Delete" question="Delete this test set for good? Its results stay on the Tests page." disabled={busy} onYes={remove} />
         </div>
       </header>
       {result}
@@ -182,7 +199,7 @@ export function TestSet({ id, agents, missing }: { id: string; agents: AgentInfo
 
       <section className="card">
         <h2>Checks for every example</h2>
-        <ChooseChecks checks={checks} chosen={set.check_ids} onChange={(check_ids) => void run(() => save({ check_ids }))} />
+        <ChooseChecks checks={checks} chosen={ticked ?? set.check_ids} onChange={choose} />
       </section>
 
       <section className="card">
@@ -190,13 +207,13 @@ export function TestSet({ id, agents, missing }: { id: string; agents: AgentInfo
           <h2>{plural(set.examples.length, 'example')}</h2>
           <button type="button" className="button" disabled={open === 'new'} onClick={() => setOpen('new')}>Add example</button>
         </div>
-        {open === 'new' && <ExampleForm tools={tools} onCancel={() => setOpen(null)} onSave={(example) => save({ examples: [...set.examples, example] })} />}
+        {open === 'new' && <ExampleForm tools={tools} onCancel={() => setOpen(null)} onSave={(example) => save((now) => ({ examples: [...now.examples, example] }))} />}
         {!set.examples.length && open !== 'new' && <p className="muted">Add a question here, or select runs on the <Link to={withQuery('/runs', { agent: set.agent })}>Runs page</Link> and choose Add to test set.</p>}
         <ul className="rows">
           {set.examples.map((example) => (open === example.id ? (
             <li key={example.id}>
-              <ExampleForm example={example} tools={tools} onCancel={() => setOpen(null)} onSave={(next) => save({ examples: set.examples.map((e) => (e.id === example.id ? next : e)) })}
-                onDelete={() => void run(() => save({ examples: set.examples.filter((e) => e.id !== example.id) }))} />
+              <ExampleForm example={example} tools={tools} onCancel={() => setOpen(null)} onSave={(next) => save((now) => ({ examples: now.examples.map((e) => (e.id === example.id ? next : e)) }))}
+                onDelete={() => void run(() => save((now) => ({ examples: now.examples.filter((e) => e.id !== example.id) })))} />
             </li>
           ) : (
             <li key={example.id} className="split">

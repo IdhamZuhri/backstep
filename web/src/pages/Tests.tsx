@@ -30,6 +30,7 @@ export function Tests({ agents }: { agents: AgentInfo[] | undefined }) {
   usePageTitle('Tests')
   const { data: sets, error } = useData<TestSetSummary[]>('sets', () => '/api/test-sets')
   const { data: experiments } = useData<ExperimentSummary[]>('experiments', () => '/api/experiments')
+  const { data: lost } = useData<ExperimentSummary[]>('deleted sets', () => '/api/experiments?deleted_sets=1')
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
   const [agent, setAgent] = useState('')
@@ -94,6 +95,12 @@ export function Tests({ agents }: { agents: AgentInfo[] | undefined }) {
             </tbody>
           </table>
         </div>
+      )}
+      {lost && lost.length > 0 && (
+        <section className="card">
+          <h2>Results of deleted test sets</h2>
+          <ul className="rows">{lost.map((e) => <li key={e.id}><b>{e.set_name}</b> <Result of={e} /></li>)}</ul>
+        </section>
       )}
       {sets && sets.length > 0 && <p className="muted">{plural(sets.length, 'test set')}. You can also run one from the command line: <code>npm run evals -- "name"</code></p>}
     </>

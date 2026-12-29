@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import type { ComparedExample, Comparison, ExampleScore, Experiment as ExperimentRow, ExperimentDetail, ExperimentSummary, Score } from '../../../server/types.ts'
-import { change, useData, withQuery } from '../api.ts'
+import { change, get, useData, withQuery } from '../api.ts'
 import { VerdictMark } from '../evals/Verdict.tsx'
 import { cost, count, duration, fullTime, plural, rate } from '../format.ts'
 import { go, Link, setQuery, useAddress } from '../router.tsx'
@@ -122,7 +122,7 @@ export function Experiment({ id, missing }: { id: string; missing: ReactNode }) 
 
   const remove = () => action.run(async () => {
     await change('DELETE', `/api/experiments/${e.id}`, {})
-    go(setPath(e.set_id))
+    go(await get(`/api/test-sets/${encodeURIComponent(e.set_id)}`).then(() => setPath(e.set_id), () => '/tests'))
   })
   const choices = (others.data ?? []).filter((x) => x.id !== e.id && x.set_id === e.set_id)
   return (

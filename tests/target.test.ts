@@ -181,3 +181,13 @@ test('address: errors are explained, and the key stays on this computer', async 
   }
   assert.equal(headers!.get('authorization'), null)
 })
+
+test('a reported error always wins over an empty answer, and an empty error is no error', async () => {
+  const say = (body: unknown) => {
+    const command = `node -e "console.log(Buffer.from('${Buffer.from(JSON.stringify(body)).toString('base64')}','base64').toString())"`
+    return callAgent({ kind: 'command', command, folder: '' }, { input: 'a', run_id: 'r', mode: 'test' }, { timeoutMs: 10_000, key: 'k', clearunUrl: 'http://127.0.0.1:1', signal: new AbortController().signal })
+  }
+  const [failed, fine] = await Promise.all([say({ output: null, error: 'boom' }), say({ output: 'fine', error: null })])
+  assert.match((failed as { error: string }).error, /boom/)
+  assert.deepEqual(fine, { output: 'fine' })
+})

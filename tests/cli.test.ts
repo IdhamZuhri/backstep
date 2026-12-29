@@ -66,6 +66,16 @@ test('the lowest accepted score can be chosen', async () => {
   assert.match(enough.printed, /Passed 50%/)
 })
 
+test('examples that nobody judged are not accepted, unless you allow it', async () => {
+  useAgent('node examples/shop-agent/agent.ts')
+  const input = 'What time are you open?'
+  saveTestSet(app.db, { name: 'Partly', agent: 'shop-support', examples: [{ input, checks: [{ kind: 'contains', config: { all: ['9 am'] } }] }, { input, checks: [{ kind: 'equals', config: {} }] }] })
+  const strict = await cli('Partly', '--repeats', '1')
+  assert.equal(strict.code, 2, strict.printed)
+  assert.match(strict.printed, /1 example .*--allow-unsure/)
+  assert.equal((await cli('Partly', '--repeats', '1', '--allow-unsure')).code, 0)
+})
+
 test('when nothing could be tested the exit code is 2', async () => {
   assert.match((await cli('No such set')).printed, /Shop support/)
   assert.equal((await cli('No such set')).code, 2)
