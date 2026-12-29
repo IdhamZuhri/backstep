@@ -11,6 +11,9 @@ export interface AgentCall {
   mode: 'test' | 'attack'
   version?: string | undefined
   prompt_version?: string | undefined
+  conversation_id?: string | undefined
+  /** What the kit plants in an attack: an order in outside text, and a secret in the instructions. */
+  attack?: { plant?: string; secret?: string } | undefined
 }
 
 export interface CallOptions {

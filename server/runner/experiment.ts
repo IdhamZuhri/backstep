@@ -10,6 +10,7 @@ import { InputError } from '../ingest/native.ts'
 import type { LocalAi } from '../local-ai/ollama.ts'
 import { getTarget, getTestSet, listChecks, saveResults } from '../store/evals.ts'
 import { transaction } from '../store/db.ts'
+import { hideText } from '../store/hide.ts'
 import { getRun } from '../store/read.ts'
 import { saveBatch } from '../store/write.ts'
 import type { Example, ItemVerdict, Reply, Target } from '../types.ts'
@@ -126,7 +127,7 @@ export function createRunner({ db, ai, key, url, traceWaitMs = 3000 }: RunnerDep
       silent = run && run.step_count > 0 ? 0 : silent + 1
       const outcomes = results.map(({ check, outcome }) => ({ check_id: check.id, check_name: check.name, kind: check.kind, ...outcome }))
       db.prepare(`update experiment_items set status = 'done', verdict = ?, error = ?, outcomes = ?, ms = ?, tokens = ?, cost = ? where experiment_id = ? and example_id = ? and repeat = ?`).run(
-        itemVerdict(outcomes, 'error' in reply), 'error' in reply ? reply.error : null, JSON.stringify(outcomes), run?.end_us ? Math.round((run.end_us - run.start_us) / 1000) : null,
+        itemVerdict(outcomes, 'error' in reply), 'error' in reply ? hideText(db, reply.error) : null, JSON.stringify(outcomes), run?.end_us ? Math.round((run.end_us - run.start_us) / 1000) : null,
         run && (run.tokens_in !== null || run.tokens_out !== null) ? (run.tokens_in ?? 0) + (run.tokens_out ?? 0) : null, run?.cost ?? null, id, item.example_id!, item.repeat!)
     }
     let next = 0

@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import type { AgentInfo, Price } from '../../../server/types.ts'
+import { privateKinds, type PrivateKind } from '../../../server/checks/types.ts'
+import type { AgentInfo, HideSetting, Price } from '../../../server/types.ts'
 import { change, get, useData } from '../api.ts'
 import { aiProblem, TargetForm, useAi } from '../evals/shared.tsx'
 import { count, plural } from '../format.ts'
@@ -9,7 +10,7 @@ import { FileButton, Section, TextField, useAction } from '../ui/form.tsx'
 import { Code, CopyButton, Notice, Select, usePageTitle } from '../ui/parts.tsx'
 import { setTheme, themes, useTheme, type Theme } from '../ui/theme.tsx'
 
-interface Saved { url: string; key: string; version: string; data_dir: string | null; prices: Price[]; keep_days: number | null; judge_model: string }
+interface Saved { url: string; key: string; version: string; data_dir: string | null; prices: Price[]; keep_days: number | null; judge_model: string; hide: HideSetting }
 
 function Connection({ saved, reload }: { saved: Saved; reload: () => void }) {
   const [shown, setShown] = useState(false)
@@ -168,6 +169,41 @@ function Data({ saved }: { saved: Saved }) {
   )
 }
 
+const kindNames: Record<PrivateKind, string> = { email: 'Email addresses', phone: 'Phone numbers', mykad: 'MyKad numbers', card: 'Card numbers', key: 'Secret keys' }
+
+function Hiding({ saved, reload }: { saved: Saved; reload: () => void }) {
+  const [kinds, setKinds] = useState(saved.hide.kinds)
+  const [allow, setAllow] = useState(saved.hide.allow.join(', '))
+  const [asking, setAsking] = useState(false)
+  const { busy, run, result, clear } = useAction()
+  const more = kinds.some((kind) => !saved.hide.kinds.includes(kind))
+  const store = () => run(async () => {
+    await change('PUT', '/api/settings', { hide: { kinds, allow: allow.split(',').map((word) => word.trim()).filter(Boolean) } })
+    setAsking(false)
+    reload()
+    return kinds.length ? 'Saved. This works for runs that arrive from now on.' : 'Saved. Nothing is hidden.'
+  })
+  return (
+    <Section title="Hide private data" about="Replaces private data in new runs before they are saved, for example by [hidden: email]. Runs that are already here do not change. It finds data by its shape, so it can miss some, and it does not look for names or addresses of people.">
+      <form className="form" onSubmit={(event) => { event.preventDefault(); if (more) setAsking(true); else void store() }}>
+        {privateKinds.map((kind) => (
+          <label key={kind} className="tick"><input type="checkbox" checked={kinds.includes(kind)} onChange={(event) => { setKinds(event.target.checked ? [...kinds, kind] : kinds.filter((k) => k !== kind)); setAsking(false); clear() }} />{kindNames[kind]}</label>
+        ))}
+        <TextField label="Text that may stay (optional)" value={allow} onChange={(text) => { setAllow(text); clear() }} placeholder="help@kedai.my, 03-1234 5678" hint="Separate with commas. For example the email address of your shop." />
+        <div className="row"><button type="submit" className="button" disabled={busy || asking}>Save</button></div>
+      </form>
+      {asking && (
+        <div className="selection">
+          <b>Hide this in new runs? Hidden data cannot be brought back.</b>
+          <button type="button" className="button danger" disabled={busy} onClick={store}>Hide from now on</button>
+          <button type="button" className="button" onClick={() => setAsking(false)}>Cancel</button>
+        </div>
+      )}
+      {result}
+    </Section>
+  )
+}
+
 function Reaching({ agents }: { agents: AgentInfo[] }) {
   const [typed, setTyped] = useState(agents[0]?.agent ?? '')
   const [agent, setAgent] = useState(typed)
@@ -225,6 +261,7 @@ export function Settings({ agents }: { agents: AgentInfo[] | undefined }) {
           <Connection saved={data} reload={reload} />
           {agents && <Reaching agents={agents} />}
           <Judge saved={data} reload={reload} />
+          <Hiding saved={data} reload={reload} />
           <Prices saved={data} reload={reload} />
           <Cleanup saved={data} reload={reload} />
           <Data saved={data} />

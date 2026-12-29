@@ -2,6 +2,7 @@ import type { DatabaseSync, SQLInputValue, StatementSync } from 'node:sqlite'
 import { readRefs } from '../prompts/text.ts'
 import type { RunBatch, RunIn, StepIn } from '../types.ts'
 import { transaction } from './db.ts'
+import { hideBatch } from './hide.ts'
 
 export const MAX_BYTES = 1_000_000
 export const UNKNOWN_AGENT = 'unknown-agent'
@@ -92,7 +93,8 @@ const totals = `
   ) as t
   where runs.id = :id`
 
-export function saveBatch(db: DatabaseSync, batch: RunBatch, nowUs = Date.now() * 1000): void {
+export function saveBatch(db: DatabaseSync, given: RunBatch, nowUs = Date.now() * 1000): void {
+  const batch = hideBatch(db, given)
   const cache = new Map<string, StatementSync>()
   const sql = (text: string) => {
     let statement = cache.get(text)

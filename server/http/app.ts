@@ -14,6 +14,7 @@ import { compareRuns, getConversation, getRun, listAgents, listRuns, overview, t
 import { listResults, readRating } from '../store/evals.ts'
 import { backupTo } from '../store/db.ts'
 import { checkDays, countOldRuns, deleteOldRuns, readJudgeModel, readKeepDays, readPrices, saveJudgeModel, saveKeepDays, savePrices } from '../store/settings.ts'
+import { readHide, saveHide } from '../store/hide.ts'
 import { deleteRuns, exportRuns, importRuns } from '../store/transfer.ts'
 import { saveBatch } from '../store/write.ts'
 import { createRunner, type Runner } from '../runner/experiment.ts'
@@ -86,7 +87,7 @@ function routes(deps: AppDeps, ai: LocalAi, runner: Runner): Route[] {
     if (deps.dataDir === undefined) throw new HttpError(400, 'Clearun was started without a data folder.')
     return deps.dataDir
   }
-  const settings = () => ({ prices: readPrices(db), keep_days: readKeepDays(db), judge_model: readJudgeModel(db) })
+  const settings = () => ({ prices: readPrices(db), keep_days: readKeepDays(db), judge_model: readJudgeModel(db), hide: readHide(db) })
 
 
   function saveSpans(spans: OtlpSpan[]) {
@@ -168,8 +169,9 @@ function routes(deps: AppDeps, ai: LocalAi, runner: Runner): Route[] {
     {
       method: 'PUT', path: /^\/api\/settings$/, changes: true,
       handle: async ({ req }) => {
-        const body = (await readJson(req) ?? {}) as { prices?: unknown; keep_days?: unknown; judge_model?: unknown }
-        if (body.prices === undefined && body.keep_days === undefined && body.judge_model === undefined) throw new HttpError(400, 'Send prices, keep_days or judge_model.')
+        const body = (await readJson(req) ?? {}) as { prices?: unknown; keep_days?: unknown; judge_model?: unknown; hide?: unknown }
+        if ([body.prices, body.keep_days, body.judge_model, body.hide].every((value) => value === undefined)) throw new HttpError(400, 'Send prices, keep_days, judge_model or hide.')
+        if (body.hide !== undefined) saveHide(db, body.hide)
         if (body.keep_days !== undefined && body.keep_days !== null) checkDays(body.keep_days)
         if (body.judge_model !== undefined) saveJudgeModel(db, body.judge_model)
         const filled = body.prices === undefined ? 0 : savePrices(db, body)

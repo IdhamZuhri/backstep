@@ -1,4 +1,4 @@
-import type { Check, CheckKind, CheckRule, Outcome } from './checks/types.ts'
+import type { Check, CheckKind, CheckRule, Outcome, PrivateKind } from './checks/types.ts'
 
 export type StepType = 'agent' | 'model' | 'tool' | 'search' | 'other'
 export type Status = 'running' | 'ok' | 'error'
@@ -131,6 +131,13 @@ export interface AgentInfo {
   runs: number
   last_us: number
   versions: string[]
+}
+
+/** What is hidden before runs are saved. */
+export interface HideSetting {
+  kinds: PrivateKind[]
+  /** Text that may stay, such as the email address of the shop. */
+  allow: string[]
 }
 
 export interface Price {
