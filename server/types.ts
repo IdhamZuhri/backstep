@@ -1,4 +1,4 @@
-import type { CheckKind, CheckRule, Outcome } from './checks/types.ts'
+import type { Check, CheckKind, CheckRule, Outcome } from './checks/types.ts'
 
 export type StepType = 'agent' | 'model' | 'tool' | 'search' | 'other'
 export type Status = 'running' | 'ok' | 'error'
@@ -103,7 +103,7 @@ export interface StepNode extends StepRow {
 }
 
 /** A run in a list. The full input and output are only sent when a run is opened. */
-export type RunSummary = Omit<RunRow, 'input' | 'output'> & { preview: string }
+export type RunSummary = Omit<RunRow, 'input' | 'output'> & { preview: string; failed_checks: number }
 
 export interface CompareRow {
   depth: number
@@ -176,6 +176,51 @@ export interface TestSetSummary {
   agent: string
   example_count: number
   updated_us: number
+}
+
+export type ItemVerdict = 'pass' | 'fail' | 'unsure'
+
+export interface ExperimentItem {
+  example_id: string
+  repeat: number
+  input: unknown
+  expected: unknown
+  checks: Check[]
+  run_id: string
+  status: 'waiting' | 'running' | 'done' | 'stopped'
+  /** null until it is done. */
+  verdict: ItemVerdict | null
+  error: string | null
+  outcomes: (Outcome & { check_id: string; check_name: string; kind: CheckKind })[]
+  ms: number | null
+  tokens: number | null
+  cost: number | null
+}
+
+export interface Experiment {
+  id: string
+  set_id: string
+  set_name: string
+  agent: string
+  version: string | null
+  note: string
+  status: 'waiting' | 'running' | 'done' | 'stopped'
+  repeats: number
+  parallel: number
+  timeout_s: number
+  started_us: number
+  ended_us: number | null
+  total: number
+}
+
+export type ExperimentDetail = Experiment & { items: ExperimentItem[] }
+
+export interface JudgeAccuracy {
+  check_id: string
+  agreed: number
+  total: number
+  /** null until there are enough opinions to say something. */
+  rate: number | null
 }
 
 export interface Rating {

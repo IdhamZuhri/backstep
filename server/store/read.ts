@@ -1,6 +1,6 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
 import { InputError } from '../ingest/native.ts'
-import type { AgentInfo, CompareRow, Overview, RunRow, RunSummary, StepNode, StepRow } from '../types.ts'
+import type { AgentInfo, CompareRow, Overview, RunRow, RunSummary, Source, StepNode, StepRow } from '../types.ts'
 
 const INTERRUPTED_AFTER_US = 10 * 60 * 1_000_000
 
@@ -87,6 +87,10 @@ export interface RunFilter {
   to_us?: number
   min_ms?: number
   min_cost?: number
+  source?: Source
+  /** The id of a check, or "any". */
+  failed_check?: string
+  review?: 'unrated' | 'unsure' | 'failed'
   sort?: 'newest' | 'slowest' | 'costliest'
   cursor?: string
   limit?: number
@@ -127,7 +131,8 @@ class Where {
 }
 
 const summaryColumns = `num, id, agent, version, conversation_id, name, status, start_us, end_us, error, source, prompt_version, tags,
-  tokens_in, tokens_out, cost, step_count, error_count, updated_us, substr(input, 1, 300) as preview`
+  tokens_in, tokens_out, cost, step_count, error_count, updated_us, substr(input, 1, 300) as preview,
+  (select count(*) from results where run_id = runs.id and verdict = 'fail') as failed_checks`
 
 /** Turns the start of some JSON into one short line. */
 function previewText(json: unknown): string {
@@ -165,12 +170,18 @@ export function listRuns(db: DatabaseSync, filter: RunFilter, nowUs = Date.now()
     .add('exists(select 1 from json_each(tags) where value = ?)', filter.tag)
     .add('start_us >= ?', filter.from_us)
     .add('start_us < ?', filter.to_us)
+    .add('source = ?', filter.source)
     .add('end_us - start_us >= ? * 1000', filter.min_ms)
     .add('cost >= ?', filter.min_cost)
   const staleBefore = nowUs - INTERRUPTED_AFTER_US
   if (filter.status === 'running') where.add("status = 'running' and updated_us >= ?", staleBefore)
   else if (filter.status === 'interrupted') where.add("status = 'running' and updated_us < ?", staleBefore)
   else where.add('status = ?', filter.status)
+  const judged = (rest: string) => `id in (select run_id from results where ${rest})`
+  if (filter.failed_check === 'any' || filter.review === 'failed') where.add(judged("verdict = 'fail'"))
+  else where.add(judged("verdict = 'fail' and check_id = ?"), filter.failed_check)
+  if (filter.review === 'unsure') where.add(judged("verdict = 'unsure' and agree is null"))
+  if (filter.review === 'unrated') where.add("status in ('ok', 'error') and id not in (select run_id from ratings where thumb is not null)")
   if (filter.q) where.search(filter.q)
 
   const key = sortKeys[filter.sort ?? 'newest']
@@ -183,9 +194,9 @@ export function listRuns(db: DatabaseSync, filter: RunFilter, nowUs = Date.now()
   const page = rows.slice(0, limit)
   const last = page.at(-1)
   const next = rows.length > limit && last ? Buffer.from(JSON.stringify([last.sort_key, last.num])).toString('base64url') : null
-  const runs = page.map(({ sort_key: _key, preview, ...row }) => {
+  const runs = page.map(({ sort_key: _key, preview, failed_checks, ...row }) => {
     const { input: _input, output: _output, ...run } = toRun(row, nowUs)
-    return { ...run, preview: previewText(preview) }
+    return { ...run, preview: previewText(preview), failed_checks: failed_checks as number }
   })
   return { runs, next }
 }
@@ -215,8 +226,9 @@ function percentile(sorted: number[], share: number): number | null {
   return sorted[Math.max(0, Math.ceil(sorted.length * share) - 1)]!
 }
 
+/** Counts real use only, because test runs would hide how the agent really does. */
 export function overview(db: DatabaseSync, filter: { agent?: string; from_us: number; to_us: number }): Overview {
-  const where = new Where().add('start_us >= ?', filter.from_us).add('start_us < ?', filter.to_us).add('agent = ?', filter.agent)
+  const where = new Where().add("source = 'live'").add('start_us >= ?', filter.from_us).add('start_us < ?', filter.to_us).add('agent = ?', filter.agent)
   const query = (columns: string, rest = '') => db.prepare(`select ${columns} from runs ${where} ${rest}`)
 
   const sums = query(`count(*) as total, coalesce(sum(status = 'ok'), 0) as ok, coalesce(sum(status = 'error'), 0) as error,

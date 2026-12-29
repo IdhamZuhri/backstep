@@ -43,6 +43,14 @@ export function saveKeepDays(db: DatabaseSync, days: unknown): void {
   else db.prepare("insert or replace into settings(name, value) values('keep_days', ?)").run(String(checkDays(days)))
 }
 
+export const readJudgeModel = (db: DatabaseSync): string =>
+  (db.prepare("select value from settings where name = 'judge_model'").get()?.value as string | undefined) ?? 'qwen3.5:4b'
+
+export function saveJudgeModel(db: DatabaseSync, model: unknown): void {
+  if (typeof model !== 'string' || !/^[\w./:-]{1,200}$/.test(model)) throw new InputError('Give the name of an Ollama model, such as qwen3.5:4b.')
+  db.prepare("insert or replace into settings(name, value) values('judge_model', ?)").run(model)
+}
+
 const daysAgo = (days: number) => (Date.now() - days * DAY_MS) * 1000
 
 export const countOldRuns = (db: DatabaseSync, days: number) =>

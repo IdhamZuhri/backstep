@@ -1,19 +1,25 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { mkdirSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import packageInfo from '../../package.json' with { type: 'json' }
 import { newKey, saveKey } from '../config.ts'
+import { createLocalAi, type LocalAi } from '../local-ai/ollama.ts'
 import { InputError, parseNative } from '../ingest/native.ts'
 import { readOtlpJson, spansToBatch, type OtlpSpan } from '../ingest/otlp.ts'
 import { readOtlpProtobuf } from '../ingest/protobuf.ts'
 import { compareRuns, getConversation, getRun, listAgents, listRuns, overview, type RunFilter } from '../store/read.ts'
+import { listResults, readRating } from '../store/evals.ts'
 import { backupTo } from '../store/db.ts'
-import { checkDays, countOldRuns, deleteOldRuns, readKeepDays, readPrices, saveKeepDays, savePrices } from '../store/settings.ts'
+import { checkDays, countOldRuns, deleteOldRuns, readJudgeModel, readKeepDays, readPrices, saveJudgeModel, saveKeepDays, savePrices } from '../store/settings.ts'
 import { deleteRuns, exportRuns, importRuns } from '../store/transfer.ts'
 import { saveBatch } from '../store/write.ts'
+import { createRunner, type Runner } from '../runner/experiment.ts'
 import { HttpError, readBody, readJson } from './body.ts'
+import { evalRoutes } from './evals.ts'
+import { choice, fileTime, found, number, text, type Route } from './route.ts'
 import { serveFile } from './static.ts'
 
 export interface AppDeps {
@@ -24,24 +30,12 @@ export interface AppDeps {
   /** Where the key and backups are saved. */
   dataDir?: string
   webDir?: string
+  ai?: LocalAi
+  traceWaitMs?: number
 }
 
-interface Call {
-  req: IncomingMessage
-  res: ServerResponse
-  params: string[]
-  query: URLSearchParams
-}
-
-interface Route {
-  method: string
-  path: RegExp
-  needsKey?: boolean
-  /** Changes data. Allowed from Clearun's own pages, or with the key. */
-  changes?: boolean
-  /** The result is sent as JSON. Return undefined after answering directly. */
-  handle: (call: Call) => unknown
-}
+/** `stopTests` ends every agent that was started for a test. */
+export type App = Server & { stopTests: () => Promise<void> }
 
 const localNames = new Set(['127.0.0.1', 'localhost', '[::1]'])
 
@@ -70,32 +64,14 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.end(text)
 }
 
-const found = <T>(value: T | null, what: string): T => {
-  if (value === null) throw new HttpError(404, `${what} not found.`)
-  return value
-}
-
-const text = (query: URLSearchParams, name: string) => query.get(name) || undefined
-
-function number(query: URLSearchParams, name: string): number | undefined {
-  const value = text(query, name)
-  if (value === undefined) return undefined
-  if (!Number.isFinite(Number(value))) throw new HttpError(400, `${name} must be a number.`)
-  return Number(value)
-}
-
-function choice<T extends string>(query: URLSearchParams, name: string, allowed: readonly T[]): T | undefined {
-  const value = text(query, name)
-  if (value !== undefined && !allowed.includes(value as T)) throw new HttpError(400, `${name} must be one of: ${allowed.join(', ')}.`)
-  return value as T | undefined
-}
-
 /** Leaves out missing values, so optional fields stay absent. */
 const present = <T extends object>(values: T) =>
   Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined)) as { [K in keyof T]?: Exclude<T[K], undefined> }
 
 const readFilter = (q: URLSearchParams): RunFilter => present({
   agent: text(q, 'agent'), version: text(q, 'version'), tag: text(q, 'tag'), conversation: text(q, 'conversation'), q: text(q, 'q'),
+  source: choice(q, 'source', ['live', 'test', 'attack'] as const),
+  failed_check: text(q, 'failed_check'), review: choice(q, 'review', ['unrated', 'unsure', 'failed'] as const),
   status: choice(q, 'status', ['running', 'ok', 'error', 'interrupted'] as const), sort: choice(q, 'sort', ['newest', 'slowest', 'costliest'] as const),
   from_us: number(q, 'from_us'), to_us: number(q, 'to_us'), min_ms: number(q, 'min_ms'), min_cost: number(q, 'min_cost'),
   cursor: text(q, 'cursor'), limit: number(q, 'limit'),
@@ -103,13 +79,14 @@ const readFilter = (q: URLSearchParams): RunFilter => present({
 
 const MAX_IMPORT = 200_000_000
 
-function routes(deps: AppDeps): Route[] {
+function routes(deps: AppDeps, ai: LocalAi, runner: Runner): Route[] {
   const { db } = deps
   const dataDir = () => {
     if (deps.dataDir === undefined) throw new HttpError(400, 'Clearun was started without a data folder.')
     return deps.dataDir
   }
-  const settings = () => ({ prices: readPrices(db), keep_days: readKeepDays(db) })
+  const settings = () => ({ prices: readPrices(db), keep_days: readKeepDays(db), judge_model: readJudgeModel(db) })
+
 
   function saveSpans(spans: OtlpSpan[]) {
     const { batch, rejected } = parseNative(spansToBatch(spans))
@@ -119,6 +96,7 @@ function routes(deps: AppDeps): Route[] {
   }
 
   return [
+    ...evalRoutes({ db, ai, runner }),
     { method: 'GET', path: /^\/api\/health$/, handle: () => ({ ok: true, version: packageInfo.version }) },
     {
       method: 'POST', path: /^\/api\/ingest$/, needsKey: true,
@@ -143,7 +121,7 @@ function routes(deps: AppDeps): Route[] {
     },
     {
       method: 'GET', path: /^\/api\/runs\/([^/]+)$/,
-      handle: ({ params }) => found(getRun(db, params[0]!), 'Run'),
+      handle: ({ params }) => ({ ...found(getRun(db, params[0]!), 'Run'), results: listResults(db, params[0]!), rating: readRating(db, params[0]!) }),
     },
     { method: 'GET', path: /^\/api\/runs$/, handle: ({ query }) => listRuns(db, readFilter(query)) },
     { method: 'DELETE', path: /^\/api\/runs$/, changes: true, handle: async ({ req }) => ({ deleted: deleteRuns(db, await readJson(req)) }) },
@@ -188,9 +166,10 @@ function routes(deps: AppDeps): Route[] {
     {
       method: 'PUT', path: /^\/api\/settings$/, changes: true,
       handle: async ({ req }) => {
-        const body = (await readJson(req) ?? {}) as { prices?: unknown; keep_days?: unknown }
-        if (body.prices === undefined && body.keep_days === undefined) throw new HttpError(400, 'Send prices or keep_days.')
+        const body = (await readJson(req) ?? {}) as { prices?: unknown; keep_days?: unknown; judge_model?: unknown }
+        if (body.prices === undefined && body.keep_days === undefined && body.judge_model === undefined) throw new HttpError(400, 'Send prices, keep_days or judge_model.')
         if (body.keep_days !== undefined && body.keep_days !== null) checkDays(body.keep_days)
+        if (body.judge_model !== undefined) saveJudgeModel(db, body.judge_model)
         const filled = body.prices === undefined ? 0 : savePrices(db, body)
         if (body.keep_days === undefined) return { ...settings(), filled, deleted: 0 }
         saveKeepDays(db, body.keep_days)
@@ -223,14 +202,11 @@ function routes(deps: AppDeps): Route[] {
   ]
 }
 
-/** The local date and time, safe to use in a file name. */
-function fileTime(): string {
-  const now = new Date()
-  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 23).replace(/[:.]/g, '-')
-}
-
-export function createApp(deps: AppDeps): Server {
-  const table = routes(deps)
+export function createApp(deps: AppDeps): App {
+  const { db } = deps
+  const ai = deps.ai ?? createLocalAi({ url: process.env.OLLAMA_URL ?? 'http://127.0.0.1:11434', model: () => readJudgeModel(db) })
+  const runner = createRunner({ db, ai, key: () => deps.key, url: () => `http://127.0.0.1:${(server.address() as AddressInfo).port}`, traceWaitMs: deps.traceWaitMs })
+  const table = routes(deps, ai, runner)
   const webDir = deps.webDir ?? join(resolve(import.meta.dirname, '../..'), 'web', 'dist')
 
   async function answer(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -261,7 +237,7 @@ export function createApp(deps: AppDeps): Server {
     if (result !== undefined) sendJson(res, 200, result)
   }
 
-  return createServer((req, res) => {
+  const server = createServer((req, res) => {
     res.setHeader('x-content-type-options', 'nosniff')
     res.setHeader('referrer-policy', 'no-referrer')
     answer(req, res).catch((error: unknown) => {
@@ -276,4 +252,5 @@ export function createApp(deps: AppDeps): Server {
       sendJson(res, known?.status ?? 500, { error: known?.message ?? 'Something went wrong. See the Clearun window for details.' })
     })
   })
+  return Object.assign(server, { stopTests: runner.stopAll })
 }

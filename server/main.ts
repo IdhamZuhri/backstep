@@ -2,6 +2,7 @@ import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { loadConfig } from './config.ts'
 import { createApp } from './http/app.ts'
+import { markStopped } from './runner/experiment.ts'
 import { openDb } from './store/db.ts'
 import { keepClean } from './store/settings.ts'
 
@@ -20,15 +21,24 @@ try {
 
   app.listen(config.port, '127.0.0.1', () => {
     keepClean(db)
+    markStopped(db)
     const url = `http://127.0.0.1:${(app.address() as AddressInfo).port}`
     console.log(`Clearun is running at ${url}\n\nTo connect an agent, set these before starting it:\n  CLEARUN_URL=${url}\n  CLEARUN_KEY=${config.key}\n\nPress Ctrl+C to stop.`)
   })
 
-  process.once('SIGINT', () => {
-    app.closeAllConnections()
-    db.close()
-    process.exit(0)
-  })
+  // SIGHUP is what Node reports when the window is closed on Windows.
+  let stopping = false
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+    process.on(signal, () => {
+      if (stopping) return
+      stopping = true
+      void app.stopTests().finally(() => {
+        app.closeAllConnections()
+        db.close()
+        process.exit(0)
+      })
+    })
+  }
 } catch (error) {
   stop((error as Error).message)
 }

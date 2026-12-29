@@ -78,6 +78,7 @@ export const migrations = [
   create index results_check on results(check_id, verdict);
   create table ratings(run_id text primary key, thumb text, note text not null, corrected text not null, updated_us integer not null);
   `,
+  'alter table experiment_items add column verdict text',
 ]
 
 export function transaction<T>(db: DatabaseSync, work: () => T): T {

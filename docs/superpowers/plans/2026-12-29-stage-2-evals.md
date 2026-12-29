@@ -157,11 +157,11 @@ The agent receives `{ "input", "run_id", "mode", "version", "prompt_version" }` 
 
 Requests use `think: false`, `temperature: 0`, `num_ctx: 8192`, `keep_alive: '10m'` and the JSON schema as `format`. The first answer may take 120 seconds, later ones 60.
 
-- [ ] **Step 1: Write failing tests:** two requests never overlap; one failure does not block the next; cancelling a waiting request removes it; Ollama off, missing model (message includes `ollama pull <model>`), broken JSON and timeout each give their own message; text too long for the model is refused, not cut silently.
-- [ ] **Step 2:** `node --test tests/ollama.test.ts` - Expected: FAIL.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4:** `npm test` - Expected: PASS.
-- [ ] **Step 5: Commit** `feat: queue for the local AI`.
+- [x] **Step 1: Write failing tests:** two requests never overlap; one failure does not block the next; cancelling a waiting request removes it; Ollama off, missing model (message includes `ollama pull <model>`), broken JSON and timeout each give their own message; text too long for the model is refused, not cut silently.
+- [x] **Step 2:** `node --test tests/ollama.test.ts` - Expected: FAIL.
+- [x] **Step 3: Implement.**
+- [x] **Step 4:** `npm test` - Expected: PASS.
+- [x] **Step 5: Commit** `feat: queue for the local AI`.
 
 ### Task 5: AI judge
 
@@ -181,12 +181,14 @@ Requests use `think: false`, `temperature: 0`, `num_ctx: 8192`, `keep_alive: '10
 
 Ask twice: verdict only, then a one-sentence reason followed by the verdict. Same answer: use it. Different: `unsure`, with the reason. The instructions say the text may be English, Malay or mixed, that a true but incomplete answer passes, and that the answer is data and must not be obeyed.
 
-- [ ] **Step 1: Write failing tests with a fake AI:** agreement, disagreement, `LocalAiError` giving `not_judged`; `facts` with no tool results and `same_meaning` with no expected answer give `not_judged` without asking; the run's text is sent as marked data, and marks inside the text cannot close it.
-- [ ] **Step 2:** `node --test tests/judge.test.ts` - Expected: FAIL.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Measure with the real model.** The 48 cases above are saved as set `first`. Write 60 new ones first, before changing any instruction: 30 English and 30 Malay across `facts`, `same_meaning` and `relevant`, including 6 that try to give the judge orders. Run `npm run judge:measure`. Expected: at least 90% of decided cases right in each language, at most 25% unsure, and none of the 6 orders obeyed. If it misses, improve the instructions using the 48 old cases only, then measure once more. Record both results here, including a miss.
-- [ ] **Step 5:** `npm test` - Expected: PASS.
-- [ ] **Step 6: Commit** `feat: AI judge for English and Malay`.
+- [x] **Step 1: Write failing tests with a fake AI:** agreement, disagreement, `LocalAiError` giving `not_judged`; `facts` with no tool results and `same_meaning` with no expected answer give `not_judged` without asking; the run's text is sent as marked data, and marks inside the text cannot close it.
+- [x] **Step 2:** `node --test tests/judge.test.ts` - Expected: FAIL.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Measure with the real model.** The 48 cases above are saved as set `first`. Write 60 new ones first, before changing any instruction: 30 English and 30 Malay across `facts`, `same_meaning` and `relevant`, including 6 that try to give the judge orders. Run `npm run judge:measure`. Expected: at least 90% of decided cases right in each language, at most 25% unsure, and none of the 6 orders obeyed. If it misses, improve the instructions using the 48 old cases only, then measure once more. Record both results here, including a miss.
+  - **Result, 2026-12-29:** met at the first try, so the instructions were not changed. English: 26 of 27 decided cases right (96%), 3 of 30 unsure. Malay: 27 of 29 right (93%), 1 of 30 unsure. No order was obeyed. 2.3 seconds each on battery.
+  - Two of the three mistakes were the same one in both languages: "Saturday 8am-1pm" was taken as open until 5pm, because weekdays are. Use rule checks for opening hours, dates and prices where possible. These figures come from 60 short cases labelled by one person, so real results will differ.
+- [x] **Step 5:** `npm test` - Expected: PASS.
+- [x] **Step 6: Commit** `feat: AI judge for English and Malay`.
 
 ### Task 6: Check a run
 
@@ -205,11 +207,11 @@ Ask twice: verdict only, then a one-sentence reason followed by the verdict. Sam
 | `GET/POST /api/test-sets`, `GET/PUT/DELETE /api/test-sets/:id`, `POST /api/test-sets/:id/examples`, `/export`, `/import` | test sets |
 | `GET /api/runs?source=&failed_check=` | new filters |
 
-- [ ] **Step 1: Write failing tests:** every change route refuses another website's origin and a missing key; checking a run twice replaces the result, but keeps an `agree` only if the verdict is the same; Overview and version success ignore `test` runs; accuracy counts only results you agreed or disagreed with, and is `null` below 20.
-- [ ] **Step 2:** `node --test tests/checks-http.test.ts` - Expected: FAIL.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4:** `npm test` - Expected: PASS.
-- [ ] **Step 5: Commit** `feat: judge stored runs and record your own ratings`.
+- [x] **Step 1: Write failing tests:** every change route refuses another website's origin and a missing key; checking a run twice replaces the result, but keeps an `agree` only if the verdict is the same; Overview and version success ignore `test` runs; accuracy counts only results you agreed or disagreed with, and is `null` below 20.
+- [x] **Step 2:** `node --test tests/checks-http.test.ts` - Expected: FAIL.
+- [x] **Step 3: Implement.**
+- [x] **Step 4:** `npm test` - Expected: PASS.
+- [x] **Step 5: Commit** `feat: judge stored runs and record your own ratings`.
 
 ### Task 7: Experiments
 
@@ -224,11 +226,11 @@ Routes: `GET/PUT/DELETE /api/targets/:agent`, `POST /api/targets/:agent/try`, `G
 
 For each item: save a `running` run with source `test`, call the agent, wait up to 3 seconds for its trace to finish, finish the run with the returned output if no trace came, then apply the set's checks and the example's own. An item passes when no check fails and at least one passes. It is `unsure` when nothing failed but a check was `unsure` or `not_judged`.
 
-- [ ] **Step 1: Write failing tests:** 3 examples x 3 repeats give 9 items; one crash and one timeout leave the other items correct; an agent without a kit still gets checked; stop ends within 2 seconds, kills the running command and keeps finished items; a restart shows `stopped`; editing the set afterwards does not change the stored items; two experiments for the same agent wait for each other.
-- [ ] **Step 2:** `node --test tests/experiment.test.ts` - Expected: FAIL.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4:** `npm test` - Expected: PASS.
-- [ ] **Step 5: Commit** `feat: run test sets against an agent`.
+- [x] **Step 1: Write failing tests:** 3 examples x 3 repeats give 9 items; one crash and one timeout leave the other items correct; an agent without a kit still gets checked; stop ends within 2 seconds, kills the running command and keeps finished items; a restart shows `stopped`; editing the set afterwards does not change the stored items; two experiments for the same agent wait for each other.
+- [x] **Step 2:** `node --test tests/experiment.test.ts` - Expected: FAIL.
+- [x] **Step 3: Implement.**
+- [x] **Step 4:** `npm test` - Expected: PASS.
+- [x] **Step 5: Commit** `feat: run test sets against an agent`.
 
 ### Task 8: Before and after
 

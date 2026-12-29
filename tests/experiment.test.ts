@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { after, before, test } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { pathToFileURL } from 'node:url'
+import type { LocalAi } from '../server/local-ai/ollama.ts'
+import { markStopped } from '../server/runner/experiment.ts'
+import type { ExperimentDetail } from '../server/types.ts'
+import { KEY, send, startApp } from './helpers.ts'
+
+let app: Awaited<ReturnType<typeof startApp>>
+const folder = mkdtempSync(join(tmpdir(), 'clearun experiment '))
+const ai: LocalAi = { ask: async () => ({ reason: 'ok', verdict: 'pass' }) as never, state: async () => ({ running: true, model: 'm', hasModel: true, loaded: true, waiting: 0 }) }
+before(async () => {
+  app = await startApp({ ai, traceWaitMs: 500 })
+  // Without the kit.
+  writeFileSync(join(folder, 'plain.mjs'), `
+import { appendFileSync } from 'node:fs'
+let text = ''; for await (const part of process.stdin) text += part
+const { input, version } = JSON.parse(text)
+appendFileSync('log', input + ' start\\n')
+if (input === 'crash') throw new Error('stok habis')
+if (input === 'hang') await new Promise((done) => setTimeout(done, 60000))
+if (input === 'slow') await new Promise((done) => setTimeout(done, 400))
+appendFileSync('log', input + ' end\\n')
+console.log(JSON.stringify({ output: 'jawapan ' + input + ' ' + version }))`)
+  writeFileSync(join(folder, 'kit.ts'), `
+import { trace, step, serve } from ${JSON.stringify(pathToFileURL(resolve('kits/js/clearun.ts')).href)}
+await serve(trace({ agent: 'code name' }, async (q: string) => { await step('find', { type: 'tool' }, async () => 1); return 'Boleh ' + q }))`)
+})
+after(async () => {
+  await app.close()
+  rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+})
+
+async function call(method: string, path: string, body?: unknown, headers: Record<string, string> = { origin: app.url }) {
+  const reply = await send(app.port, method, path, headers, body === undefined ? undefined : JSON.stringify(body))
+  return { status: reply.status, body: JSON.parse(reply.text) }
+}
+const ok = async (...args: Parameters<typeof call>) => {
+  const reply = await call(...args)
+  assert.equal(reply.status, 200, JSON.stringify(reply.body))
+  return reply.body
+}
+const answers = { kind: 'contains', config: { any: ['jawapan', 'boleh'] } }
+async function makeSet(agent: string, inputs: string[], file = 'plain.mjs') {
+  await ok('PUT', `/api/targets/${agent}`, { kind: 'command', command: `node ${file}`, folder })
+  return ok('PUT', '/api/test-sets', { name: agent, agent, examples: inputs.map((input) => ({ input, checks: [answers] })) })
+}
+const start = async (set_id: string, over = {}) => (await ok('POST', '/api/experiments', { set_id, version: '2', repeats: 1, ...over })).id as string
+const read = (id: string): Promise<ExperimentDetail> => ok('GET', `/api/experiments/${id}`)
+async function finished(id: string) {
+  for (let i = 0; i < 400; i++) {
+    const found = await read(id)
+    if (found.status === 'done' || found.status === 'stopped') return found
+    await sleep(50)
+  }
+  throw new Error('the experiment did not finish')
+}
+const log = () => (existsSync(join(folder, 'log')) ? readFileSync(join(folder, 'log'), 'utf8').trim().split('\n') : [])
+
+test('every example is repeated, and a crash or timeout does not affect the others', async () => {
+  const set = await makeSet('plain', ['satu', 'crash', 'hang'])
+  const e = await finished(await start(set.id, { repeats: 2, parallel: 4, timeout_s: 2 }))
+  assert.deepEqual([e.status, e.total, e.items.length, e.version, e.set_name], ['done', 6, 6, '2', 'plain'])
+  const of = (input: string) => e.items.filter((i) => i.input === input)
+  assert.deepEqual(of('satu').map((i) => [i.repeat, i.status, i.verdict, i.outcomes.map((o) => o.verdict)]), [[1, 'done', 'pass', ['pass']], [2, 'done', 'pass', ['pass']]])
+  assert.ok(of('crash').every((i) => i.verdict === 'fail' && /stok habis/.test(i.error!)))
+  assert.ok(of('hang').every((i) => i.verdict === 'fail' && /2 seconds/.test(i.error!)))
+  // An agent without the kit still gets a run to look at.
+  const { run, results } = await ok('GET', `/api/runs/${of('satu')[0]!.run_id}`)
+  assert.deepEqual([run.agent, run.source, run.status, run.input, run.output, results.length], ['plain', 'test', 'ok', 'satu', 'jawapan satu 2', 1])
+  assert.equal((await ok('GET', `/api/runs/${of('crash')[0]!.run_id}`)).run.status, 'error')
+})
+
+test('an agent with the kit shows its steps in the same run', async () => {
+  const set = await makeSet('kit', ['satu'], 'kit.ts')
+  const [item] = (await finished(await start(set.id))).items
+  const { run, tree } = await ok('GET', `/api/runs/${item!.run_id}`)
+  assert.deepEqual([run.version, run.source, run.step_count, tree[0].children[0].name], ['2', 'test', 2, 'find'])
+  assert.equal(item!.verdict, 'pass')
+  assert.ok(item!.ms! < 3000)
+})
+
+test('later changes to the set do not change what was tested', async () => {
+  const set = await makeSet('frozen', ['satu'])
+  const id = await start(set.id)
+  await ok('PUT', '/api/test-sets', { ...set, examples: [{ ...set.examples[0], input: 'lain', checks: [] }] })
+  const e = await finished(id)
+  assert.deepEqual([e.items[0]!.input, e.items[0]!.outcomes.length], ['satu', 1])
+  await ok('DELETE', `/api/test-sets/${set.id}`)
+  assert.equal((await read(id)).set_name, 'frozen')
+})
+
+test('stopping ends the running program and keeps what is finished', async () => {
+  const set = await makeSet('stop', ['satu', 'hang', 'dua'])
+  const id = await start(set.id)
+  for (let i = 0; i < 200 && !(await read(id)).items.some((item) => item.input === 'satu' && item.status === 'done' ); i++) await sleep(50)
+  await sleep(300)
+  const before = performance.now()
+  await ok('POST', `/api/experiments/${id}/stop`, {})
+  const e = await finished(id)
+  assert.ok(performance.now() - before < 2000)
+  assert.deepEqual([e.status, ...e.items.map((i) => [i.input, i.status, i.verdict])], ['stopped', ['satu', 'done', 'pass'], ['hang', 'stopped', null], ['dua', 'stopped', null]])
+})
+
+test('experiments of the same agent wait for each other', async () => {
+  const set = await makeSet('queue', ['slow'])
+  const length = log().length
+  const ids = [await start(set.id), await start(set.id)]
+  assert.equal((await read(ids[1]!)).status, 'waiting')
+  await Promise.all(ids.map(finished))
+  assert.deepEqual(log().slice(length), ['slow start', 'slow end', 'slow start', 'slow end'])
+})
+
+test('after a restart an unfinished experiment is stopped', async () => {
+  app.db.exec(`insert into experiments(id, set_id, set_name, agent, status, repeats, parallel, timeout_s, started_us, total) values('lost', 's', 'S', 'a', 'running', 1, 1, 9, 1, 2);
+    insert into experiment_items(experiment_id, example_id, repeat, position, input, checks, run_id, status, verdict) values('lost', 'x', 1, 0, '1', '[]', 'r1', 'done', 'pass'), ('lost', 'y', 1, 1, '1', '[]', 'r2', 'running', null)`)
+  markStopped(app.db)
+  const e = await read('lost')
+  assert.deepEqual([e.status, ...e.items.map((i) => i.status)], ['stopped', 'done', 'stopped'])
+  await ok('DELETE', '/api/experiments/lost')
+  assert.equal((await call('GET', '/api/experiments/lost')).status, 404)
+})
+
+test('what is needed is explained before anything starts', async () => {
+  const set = await ok('PUT', '/api/test-sets', { name: 'x', agent: 'unknown', examples: [{ input: 'a', checks: [answers] }] })
+  assert.match((await call('POST', '/api/experiments', { set_id: set.id })).body.error, /how to reach/)
+  const bare = await makeSet('bare', ['a'])
+  await ok('PUT', '/api/test-sets', { ...bare, examples: [{ input: 'a' }] })
+  assert.match((await call('POST', '/api/experiments', { set_id: bare.id })).body.error, /check/)
+  await ok('PUT', '/api/test-sets', { ...bare, examples: [] })
+  assert.match((await call('POST', '/api/experiments', { set_id: bare.id })).body.error, /example/)
+  assert.match((await call('POST', '/api/experiments', { set_id: set.id, repeats: 11 })).body.error, /1 to 10/)
+})
+
+test('only a target you save can say how to start an agent', async () => {
+  for (const body of [{ kind: 'command', command: ' ' }, { kind: 'command', command: 'a\nb' }, { kind: 'address', url: 'file:///c:/x' }, { kind: 'address', url: 'nonsense' }, { kind: 'x' }]) {
+    assert.equal((await call('PUT', '/api/targets/a', body)).status, 400, JSON.stringify(body))
+  }
+  for (const [method, path] of [['PUT', '/api/targets/a'], ['DELETE', '/api/targets/a'], ['POST', '/api/targets/a/try'], ['POST', '/api/experiments'], ['POST', '/api/experiments/x/stop'], ['DELETE', '/api/experiments/x']] as const) {
+    assert.equal((await call(method, path, {}, { origin: 'http://evil.example' })).status, 403)
+    assert.equal((await call(method, path, {}, {})).status, 403)
+    assert.notEqual((await call(method, path, {}, { authorization: `Bearer ${KEY}` })).status, 403)
+  }
+  await makeSet('tried', ['x'], 'kit.ts')
+  const tried = await ok('POST', '/api/targets/tried/try', { input: 'hai' })
+  assert.deepEqual([tried.output, tried.steps], ['Boleh hai', 2])
+  assert.deepEqual(await ok('GET', '/api/targets/tried'), { kind: 'command', command: 'node kit.ts', folder })
+  await ok('DELETE', '/api/targets/tried')
+  assert.equal(await ok('GET', '/api/targets/tried'), null)
+})

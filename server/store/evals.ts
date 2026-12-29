@@ -3,7 +3,8 @@ import { isDeepStrictEqual } from 'node:util'
 import type { DatabaseSync } from 'node:sqlite'
 import { readRule, type Check, type CheckRule, type Outcome } from '../checks/types.ts'
 import { InputError } from '../ingest/native.ts'
-import type { Example, Rating, ResultRow, TestSet, TestSetSummary } from '../types.ts'
+import type { Target } from '../runner/target.ts'
+import type { Example, Experiment, ExperimentDetail, ExperimentItem, JudgeAccuracy, Rating, ResultRow, TestSet, TestSetSummary } from '../types.ts'
 import { transaction } from './db.ts'
 import { getRun } from './read.ts'
 
@@ -144,19 +145,17 @@ export function deleteTestSet(db: DatabaseSync, id: string): boolean {
   })
 }
 
-/** Your corrected answer becomes the expected one. Without it, the answer the agent gave is used. */
+/** Your corrected answer becomes the expected one. Without it, the answer the agent gave is used. Call it inside a transaction when adding several. */
 export function addExampleFromRun(db: DatabaseSync, setId: string, runId: string): Example {
   const run = getRun(db, runId)?.run
   if (!run) throw new InputError('This run no longer exists.')
   if (run.input === null) throw new InputError('This run has no input, so it cannot be tested again.')
   const example = readExample({ input: run.input, expected: readRating(db, runId)?.corrected || (run.status === 'ok' ? run.output : null) })
-  return transaction(db, () => {
-    const { n } = db.prepare('select count(*) as n from examples where set_id = ?').get(setId) as { n: number }
-    if (n >= MAX_EXAMPLES) throw new InputError(`A test set can have at most ${MAX_EXAMPLES} examples.`)
-    if (!db.prepare('update test_sets set updated_us = ? where id = ?').run(now(), setId).changes) throw new InputError('This test set no longer exists.')
-    const { last } = db.prepare('select coalesce(max(position), -1) as last from examples where set_id = ?').get(setId) as { last: number }
-    return insertExample(db, setId, randomUUID(), last + 1, example)
-  })
+  const { n } = db.prepare('select count(*) as n from examples where set_id = ?').get(setId) as { n: number }
+  if (n >= MAX_EXAMPLES) throw new InputError(`A test set can have at most ${MAX_EXAMPLES} examples.`)
+  if (!db.prepare('update test_sets set updated_us = ? where id = ?').run(now(), setId).changes) throw new InputError('This test set no longer exists.')
+  const { last } = db.prepare('select coalesce(max(position), -1) as last from examples where set_id = ?').get(setId) as { last: number }
+  return insertExample(db, setId, randomUUID(), last + 1, example)
 }
 
 const FORMAT = 'clearun-tests/1'
@@ -215,6 +214,19 @@ export function setAgreement(db: DatabaseSync, runId: string, checkId: string, a
   if (!done.changes) throw new InputError('This result no longer exists.')
 }
 
+const ENOUGH_OPINIONS = 20
+
+/** How often you agreed with each AI check that gave a verdict. */
+export const judgeAccuracy = (db: DatabaseSync): JudgeAccuracy[] =>
+  db.prepare(`select check_id, sum(agree) as agreed, count(*) as total from results
+    where judged_by = 'ai' and agree is not null and verdict in ('pass', 'fail') and check_id in (select id from checks where archived = 0) group by check_id`)
+    .all().map((row) => ({ ...row, rate: (row.total as number) >= ENOUGH_OPINIONS ? (row.agreed as number) / (row.total as number) : null })) as unknown as JudgeAccuracy[]
+
+/** Tools and searches seen in the last 200 runs. */
+export const listTools = (db: DatabaseSync, agent?: string): string[] =>
+  db.prepare(`select distinct name from steps where type in ('tool', 'search') and run_id in (
+    select id from runs where ? is null or agent = ? order by start_us desc limit 200) order by name collate nocase`).all(agent ?? null, agent ?? null).map((row) => row.name as string)
+
 export function readRating(db: DatabaseSync, runId: string): Rating | null {
   const row = db.prepare('select * from ratings where run_id = ?').get(runId)
   return row ? ({ ...row } as unknown as Rating) : null
@@ -229,7 +241,45 @@ export function saveRating(db: DatabaseSync, body: Omit<Rating, 'updated_us'>): 
   return readRating(db, String(runId))!
 }
 
+// --- How to reach an agent ---
+
+export function getTarget(db: DatabaseSync, agent: string): Target | null {
+  const row = db.prepare('select kind, value, folder from targets where agent = ?').get(agent) as { kind: string; value: string; folder: string } | undefined
+  if (!row) return null
+  return row.kind === 'address' ? { kind: 'address', url: row.value } : { kind: 'command', command: row.value, folder: row.folder }
+}
+
+/** The only place where a command is saved. Clearun runs it exactly as it is written here. */
+export function saveTarget(db: DatabaseSync, agent: string, body: unknown): Target {
+  const { kind, url, command, folder = '' } = isObject(body) ? body : {}
+  const name = readName(agent, 'agent')
+  let value: string
+  if (kind === 'address') {
+    const parsed = typeof url === 'string' && URL.canParse(url) ? new URL(url) : null
+    if (!parsed || !/^https?:$/.test(parsed.protocol) || parsed.username) throw new InputError('Give the full address of your agent, such as http://127.0.0.1:4750')
+    value = parsed.href
+  } else if (kind === 'command') {
+    if (typeof command !== 'string' || !command.trim() || /[\r\n\0]/.test(command) || command.length > 2000) throw new InputError('Give the command that starts your agent, on one line.')
+    if (typeof folder !== 'string' || /[\r\n\0]/.test(folder)) throw new InputError('The folder is not valid.')
+    value = command.trim()
+  } else throw new InputError('Choose how to reach the agent: address or command.')
+  db.prepare('insert or replace into targets(agent, kind, value, folder) values(?, ?, ?, ?)').run(name, kind, value, kind === 'command' ? (folder as string).trim() : '')
+  return getTarget(db, name)!
+}
+
+export const deleteTarget = (db: DatabaseSync, agent: string): boolean => db.prepare('delete from targets where agent = ?').run(agent).changes > 0
+
 // --- Experiments ---
+
+const toItem = ({ experiment_id: _e, position: _p, ...row }: Fields) =>
+  ({ ...row, input: parse(row.input), expected: parse(row.expected), checks: parse(row.checks), outcomes: parse(row.outcomes) }) as unknown as ExperimentItem
+
+export function getExperiment(db: DatabaseSync, id: string): ExperimentDetail | null {
+  const row = db.prepare('select * from experiments where id = ?').get(id)
+  if (!row) return null
+  const items = db.prepare('select * from experiment_items where experiment_id = ? order by position, repeat').all(id).map(toItem)
+  return { ...(row as unknown as Experiment), items }
+}
 
 export function deleteExperiment(db: DatabaseSync, id: string): boolean {
   return transaction(db, () => {
