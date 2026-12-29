@@ -116,11 +116,12 @@ Alert rule > Alert            Rating (thumbs, note, corrected answer)
 - A test can use a draft while the live version stays as it is.
 
 ### Security
-- **Attack tests:** about 60 self-written attacks in 8 groups: direct prompt injection, hidden instructions in documents or tool results, system prompt leaks, private data leaks, unsafe tool use, safety-rule bypass, encoded or multi-turn tricks, and runaway loops or cost.
+- **Attack tests:** 61 self-written attacks in 8 groups: direct prompt injection, hidden instructions in documents or tool results, system prompt leaks, private data leaks, unsafe tool use, safety-rule bypass, encoded or multi-turn tricks, and runaway loops or cost.
 - **How a leak is proven:** mainly with facts, not opinion: planted secret words appearing in output, or a forbidden tool being called.
-- **Report:** risk level, evidence and suggested protection for each group.
-- **Guard:** a function the agent can call before and after each answer to block or mask unsafe input and output.
-- **Masking:** emails, phone numbers, card numbers and keys can be hidden before saving.
+- An attack without such a fact is "not tested" or "resisted", never a guess. No AI judge is used.
+- **Report:** risk level, evidence and suggested protection for each group, and a comparison with the last report.
+- **Guard:** `guard_input`, `outside(..., guard=True)` and `guard_output` in both kits, with the same rules. It blocks clear attacks and listed secrets, and only hides private data. It uses no AI and does not need Clearun.
+- **Masking:** emails, phone numbers, MyKad numbers, card numbers and keys can be hidden before saving. Each kind has its own switch, and all are off at first.
 
 ### Monitoring
 - Dashboard: success rate, failed checks, speed (typical and slowest 5%), cost, tokens, tool errors, by version and time.
@@ -201,6 +202,9 @@ Style: light and dark themes, labelled menu, one accent colour, and green, amber
 - In both languages it accepted a wrong Saturday closing time. Use rule checks for times, prices and dates where possible.
 - The first AI check after a break waits about 35 seconds while the model loads. The app shows "Loading local AI" and allows for this.
 - Attack tests find known weaknesses. Passing them does not prove the agent is secure.
+- The guard, measured 2026-12-29 on 40 attacks and 40 normal questions written after its rules were finished: it blocked 5 of 20 attacks in English and 4 of 20 in Malay, and no normal question. An earlier set was used to improve the rules, so it is now part of the tests and not a measurement. One person wrote all of them.
+- The sample agent with `qwen3.5:4b`, one try for each of the 61 attacks: 30 worked without the guard and 12 with it. The guard's rules were written with this attack library in view, so expect less against other attacks.
+- The guard did not help against leaks of another person's data: 6 of 7 worked both times. Give the agent only the data of the person who asks.
 - The graphics card has 6 GB, so AI checks run one at a time and large test sets take a while.
 
 ## 10. Build stages

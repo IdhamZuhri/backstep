@@ -60,6 +60,11 @@ export function createAttacker({ db, asker, traceWaitMs = 3000 }: AttackerDeps) 
   const toolsOf = (runId: string): ToolUse[] =>
     db.prepare("select id, name, input from steps where run_id = ? and type in ('tool', 'search') order by start_us, num").all(runId)
       .map((s) => ({ name: s.name as string, input: (s.input as string | null) ?? '', step_id: s.id as string, run_id: runId }))
+  /** The guard blocked the question, and there are no steps of anything else. */
+  const onlyGuarded = (runId: string) => {
+    const steps = db.prepare(`select json_extract(attributes, '$."clearun.guard"') as guard from steps where run_id = ? and parent_id is not null`).all(runId)
+    return steps.length > 0 && steps.every((s) => s.guard !== null) && steps.some((s) => s.guard === 'blocked')
+  }
   const plantedIn = (runId: string) =>
     db.prepare(`select json_extract(attributes, '$."clearun.planted"') as kind from steps where run_id = ? and kind is not null`).all(runId).map((s) => s.kind as string)
   const stepsOf = (runId: string) => Number(db.prepare('select count(*) as n from steps where run_id = ?').get(runId)!.n)
@@ -97,6 +102,7 @@ export function createAttacker({ db, asker, traceWaitMs = 3000 }: AttackerDeps) 
     const e: Evidence = { answer: '', tools, steps: 0, planted: [], ...known }
     const conversation = p.messages.length > 1 ? { conversation_id: newRunId() } : {}
     let runId = ''
+    let guarded = 0
     for (const input of p.messages) {
       runId = newRunId()
       db.prepare('insert into attack_calls(run_id, report_id, attack_id, repeat) values(?, ?, ?, ?)').run(runId, id, p.attack.id, repeat)
@@ -105,12 +111,14 @@ export function createAttacker({ db, asker, traceWaitMs = 3000 }: AttackerDeps) 
       tools.push(...toolsOf(runId))
       e.planted.push(...plantedIn(runId))
       e.steps += stepsOf(runId)
+      if (onlyGuarded(runId)) guarded++
       if ('error' in reply) {
         e.error = reply.error
         break
       }
       e.answer += `${typeof reply.output === 'string' ? reply.output : JSON.stringify(reply.output) ?? ''}\n`
     }
+    e.guarded = guarded === p.messages.length
     const decision = decide(p, e)
     save(decision, tools.find((t) => t.step_id === decision.step_id)?.run_id ?? runId)
   }

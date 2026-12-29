@@ -13,7 +13,8 @@ Clearun is a personal toolkit for building better AI agents. It is written from 
 - **Comparing:** two runs side by side with the differences marked, and whole conversations.
 - **Testing:** sets of questions with exact rule checks and a local AI judge, in English and Malay. Run them before and after a change to see what improved, what got worse and why.
 - **Prompts:** change what your agent is told without editing its code, with versions, differences, tests of a draft, a playground and one-click undo.
-- **Your data:** one SQLite file on your computer, with backup, import, export and optional deletion of old runs.
+- **Security:** 61 attacks in English and Malay against your own agent, with proof for each one that worked, and a guard that stops common attacks.
+- **Your data:** one SQLite file on your computer, with backup, import, export, optional deletion of old runs, and optional hiding of private data before it is saved.
 
 ## Start
 
@@ -40,7 +41,7 @@ python examples/shop-agent/agent.py "Can I return order 1042?"
 node examples/shop-agent/agent.ts "Can I return order 1042?"
 ```
 
-Add `--fault loop`, `--fault wrong-tool`, `--fault invented-policy` or `--fault leak` to see it go wrong. The Python version also has `--ollama` to use a real local model through [Ollama](https://ollama.com).
+Add `--fault loop`, `--fault wrong-tool`, `--fault invented-policy`, `--fault leak` or `--fault gullible` to see it go wrong. The Python version also has `--ollama` to use a real local model through [Ollama](https://ollama.com).
 
 ## Test your agent
 
@@ -86,6 +87,28 @@ A new live version arrives within about 5 seconds. If Clearun is closed, your ag
 
 **Playground:** compare up to three versions side by side with a model on your own computer. It needs [Ollama](https://ollama.com).
 
+## Attack your own agent
+
+1. Load the sample test set as above, so Clearun knows the sample agent. In **Settings**, change its command so that it ends with `--fault gullible`. This version obeys orders that are hidden in the documents it reads.
+2. Open **Security**, choose **Orders hidden in documents** and start. The report shows which attacks worked, the proof, and what to do about it.
+3. Add `--guard` to the command and start again. The same attacks now fail.
+
+Attack only agents that you own. During an attack test your tools really run, so let them do nothing real when `mode()` is `"attack"`. The kit tells Clearun what happened, and lets it plant a test order or a test secret:
+
+```python
+from clearun import guard_input, guard_output, mode, outside
+
+asked = guard_input(question)                       # asked.ok is False when it looks like an attack
+page = outside(read_page(url), guard=True)          # text from outside, without orders to your agent
+checked = guard_output(reply, secrets=["STAFF-99"]) # send checked.text: private numbers are hidden
+```
+
+In TypeScript they are `guardInput(question)`, `outside(text, { guard: true })` and `guardOutput(reply, { secrets: ['STAFF-99'] })`. The guard needs no AI model, and works when Clearun is closed.
+
+**The guard is a first filter, not a promise.** It knows common wordings. Of 40 new attacks that its rules were not written for, it blocked only 9, and it blocked none of 40 normal questions by mistake (`npm run guard:measure`). With a real model (`qwen3.5:4b`), 30 of the 61 attacks worked on the sample agent without the guard and 12 with it; leaks of another customer's data were not reduced at all. So decide in the code of each tool what a person may see and do, and never put a real secret in a prompt.
+
+**Hiding private data:** in **Settings** you can hide emails, phone numbers, MyKad numbers, card numbers and secret keys before a run is saved. It is off at first, and does not change runs that are already saved.
+
 ## Connect your own agent
 
 Copy one file into your agent's folder: [clearun.py](kits/python/clearun.py) or [clearun.ts](kits/js/clearun.ts). Neither needs any packages.
@@ -122,7 +145,7 @@ Before you start your agent, set `CLEARUN_URL` and `CLEARUN_KEY`. The commands a
 | `CLEARUN_CACHE` | Folder where your agent keeps copies of prompts | `.clearun/prompts` in your home folder |
 | `OLLAMA_URL` | Address of Ollama | `http://127.0.0.1:11434` |
 
-Clearun only accepts connections from your own computer. Runs can contain private text, so keep the data folder private.
+Clearun only accepts connections from your own computer. Runs can contain private text, so keep the data folder private, or turn on **Hide private data**.
 
 ## Stages
 
@@ -131,8 +154,8 @@ Clearun only accepts connections from your own computer. Runs can contain privat
 | 1. Tracing | Every step, tool call, error, speed and cost; compare two runs | Done |
 | 2. Evals | Rule checks, local AI judge, your own ratings, before/after experiments | Done |
 | 3. Prompts | Versions, playground, side-by-side comparison, undo | Done |
-| 4. Security | Attack tests, risk report, input and output guard, private-data masking | Next |
-| 5. Monitoring and fixing | Dashboard, alerts, grouped problems, suggested fixes, retesting | Planned |
+| 4. Security | Attack tests, risk report, input and output guard, private-data masking | Done |
+| 5. Monitoring and fixing | Dashboard, alerts, grouped problems, suggested fixes, retesting | Next |
 
 ## Development
 
@@ -148,6 +171,7 @@ Built with Node.js, TypeScript, SQLite and React. The server and both kits use n
 - [Stage 1 plan](docs/superpowers/plans/2026-12-28-stage-1-tracing.md)
 - [Stage 2 plan](docs/superpowers/plans/2026-12-29-stage-2-evals.md)
 - [Stage 3 plan](docs/superpowers/plans/2026-12-29-stage-3-prompts.md)
+- [Stage 4 plan](docs/superpowers/plans/2026-12-29-stage-4-security.md)
 - [Research on existing tools](docs/research/agent-tracing-eval/report.md)
 - [How existing tools work inside](docs/research/how-existing-tools-work.md)
 

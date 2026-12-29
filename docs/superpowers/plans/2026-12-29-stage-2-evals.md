@@ -343,5 +343,5 @@ An independent review found no critical problems. Ten findings were fixed. These
 - Saving a check in the form turns numbers in "With these values" into text, which counts as a new version of the check.
 - An import that is refused can leave its checks behind.
 - A stopped comparison says that unfinished examples were "added, removed or changed".
-- The private-data check is slow on very long text made to look like a login token.
-- MyKad numbers written with spaces are not found.
+
+Two more were fixed in stage 4: slow private-data checks on very long text, and MyKad numbers written with spaces.

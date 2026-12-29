@@ -117,9 +117,9 @@ A marker is two random parts that the attack asks to be joined, so repeating the
 
 ### Task 8: Sample, proof and documents
 
-- [ ] The sample gets `--fault gullible` and `--guard` in both languages. Tests: the attacks work against `gullible`, and the same attacks fail with `--guard`.
-- [ ] Measure the guard on new texts that were written after it was finished. Attack the sample with `qwen3.5:4b`, without and with the guard. Write down the real numbers.
-- [ ] 100,000 runs with hiding on: saving and pages stay quick. Fresh copy following only the README. README, design, privacy scan. Commit `docs: complete stage 4`.
+- [x] The sample gets `--fault gullible` and `--guard` in both languages. Tests: the attacks work against `gullible`, and the same attacks fail with `--guard`.
+- [x] Measure the guard on new texts that were written after it was finished. Attack the sample with `qwen3.5:4b`, without and with the guard. Write down the real numbers.
+- [x] 100,000 runs with hiding on: saving and pages stay quick. Fresh copy following only the README. README, design, privacy scan. Commit `docs: complete stage 4`.
 
 ## Not in this stage
 
