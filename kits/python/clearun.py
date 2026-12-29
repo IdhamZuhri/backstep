@@ -11,13 +11,19 @@
 Set CLEARUN_KEY (and CLEARUN_URL if you changed the port) before starting your agent.
 If Clearun is closed, your agent works as normal.
 
+To let Clearun test your agent, end your program with: serve(answer)
+It answers test questions, both when Clearun starts your program and when it stays running. Use mode() to avoid real
+actions, such as sending emails, during a test.
+
 Works with normal, async and generator functions. A new thread does not know which run it belongs to.
 To include its steps, start it with: contextvars.copy_context().run(your_function)
 """
+import asyncio
 import atexit
 import contextvars
 import dataclasses
 import functools
+import hmac
 import inspect
 import json
 import math
@@ -30,10 +36,41 @@ import urllib.request
 import uuid
 from collections import deque
 
-__all__ = ["configure", "trace", "step", "flush"]
+__all__ = ["configure", "trace", "step", "flush", "run_as", "mode", "serve"]
 
 _settings = {"url": None, "key": None, "agent": None, "version": None}
 _active = contextvars.ContextVar("clearun_active", default=None)  # the _Step that is working now
+
+
+_call = contextvars.ContextVar("clearun_call", default=None)  # the test that Clearun asked for
+_MODES = ("live", "test", "attack")
+
+
+def _first_call():
+    """A program that Clearun starts for one question is told about it in its environment."""
+    kind = os.environ.get("CLEARUN_MODE")
+    return {"id": os.environ.get("CLEARUN_RUN_ID"), "mode": kind if kind in _MODES else "live", "version": os.environ.get("CLEARUN_VERSION")}
+
+
+_program_call = _first_call()
+
+
+class run_as:
+    """Gives the next traced run this id, so Clearun can find it: with run_as(run_id): answer(question)"""
+
+    def __init__(self, run_id, mode="test", version=None):
+        self._data = {"id": _text(run_id), "mode": mode if mode in _MODES else "test", "version": _text(version)}
+
+    def __enter__(self):
+        self._before = _call.set(self._data)
+
+    def __exit__(self, *_details):
+        _call.reset(self._before)
+
+
+def mode():
+    """Why the agent is running: "live", "test" or "attack"."""
+    return (_call.get() or _program_call)["mode"]
 
 
 def _current():
@@ -65,9 +102,11 @@ def trace(agent=None, version=None, name=None, conversation_id=None, tags=None):
             data = _arguments(function, args, kwargs)
             if _current():
                 return _Step(label, "agent", data)
+            call = _call.get() or _program_call
+            given, call["id"] = call["id"], None  # only for the first run
             run = {
-                "id": str(uuid.uuid4()), "name": label, "agent": _text(agent or _settings["agent"] or "my-agent"),
-                "version": _text(version or _settings["version"]), "conversation_id": _text(conversation_id),
+                "id": given or str(uuid.uuid4()), "source": call["mode"], "name": label, "agent": _text(agent or _settings["agent"] or "my-agent"),
+                "version": call["version"] or _text(version or _settings["version"]), "conversation_id": _text(conversation_id),
                 "tags": [_text(tag) for tag in tags] if isinstance(tags, (list, tuple, set)) else None,
                 "status": "running", "start_us": _now(), "input": _snapshot(data),
             }
@@ -513,6 +552,94 @@ _sender = _Sender()
 def flush(timeout=2.0):
     """Waits until everything recorded so far is sent, or the time is up."""
     _sender.flush(timeout)
+
+
+def _join(items):
+    """A stream of text is one text."""
+    return "".join(items) if items and all(isinstance(item, str) for item in items) else items
+
+
+def serve(function, port=4750):
+    """Answers test questions from Clearun with your function. This computer only, and only with the Clearun key."""
+    try:
+        names = [p for p in inspect.signature(function).parameters.values() if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY)]
+    except (TypeError, ValueError):
+        names = []
+
+    def answer(call):
+        value = call.get("input")
+        with run_as(call.get("run_id"), call.get("mode"), call.get("version")):
+            result = function(**value) if len(names) > 1 and isinstance(value, dict) else function(value)
+            if inspect.isawaitable(result):
+                async def wait():
+                    return await result
+                result = asyncio.run(wait())
+            elif inspect.isasyncgen(result):
+                async def collect():
+                    return [item async for item in result]
+                result = _join(asyncio.run(collect()))
+            elif inspect.isgenerator(result):
+                result = _join(list(result))
+        flush()
+        return json.dumps({"output": _snapshot(result)}, ensure_ascii=False).encode("utf-8", "replace")
+
+    if os.environ.get("CLEARUN_RUN_ID"):  # Clearun started this program for one question
+        reply = answer(json.loads(sys.stdin.buffer.read()))
+        sys.stdout.flush()
+        sys.stdout.buffer.write(b"\n" + reply + b"\n")
+        sys.stdout.flush()
+        return
+
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class Handler(BaseHTTPRequestHandler):
+        def reply(self, status, body):
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def refuse(self, status, reason):
+            self.close_connection = True
+            self.reply(status, json.dumps({"error": reason}).encode())
+
+        def do_GET(self):
+            self.refuse(405, "This address answers test questions from Clearun.")
+
+        def do_POST(self):
+            size = int(self.headers.get("Content-Length") or 0) if (self.headers.get("Content-Length") or "0").isdigit() else 0
+            if size > 20_000_000:
+                return self.refuse(413, "The question is too large.")
+            body = self.rfile.read(size)
+            host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
+            key = _settings["key"] or os.environ.get("CLEARUN_KEY") or ""
+            if host not in ("127.0.0.1", "localhost") or self.headers.get("Origin"):
+                return self.refuse(403, "Only Clearun on this computer can use this address.")
+            if not key or not hmac.compare_digest((self.headers.get("Authorization") or "").encode(), f"Bearer {key}".encode()):
+                return self.refuse(401, "The Clearun key is missing or wrong. Set CLEARUN_KEY for this agent.")
+            try:
+                call = json.loads(body)
+                if not isinstance(call, dict):
+                    raise ValueError
+            except ValueError:
+                return self.refuse(400, "The question is not valid JSON.")
+            try:
+                self.reply(200, answer(call))
+            except Exception as error:
+                flush()
+                self.refuse(500, _describe(error))
+
+        def log_message(self, *_details):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
+        server.daemon_threads = True
+        print(f"Ready for tests from Clearun at http://127.0.0.1:{port}", file=sys.stderr)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
 
 
 def _after_fork():

@@ -8,13 +8,18 @@
  *     return write(found)
  *   })
  *
+ * To let Clearun test your agent, end your program with: await serve(answer)
+ * It answers test questions, both when Clearun starts your program and when it stays running. Use mode() to avoid real
+ * actions, such as sending emails, during a test.
+ *
  * Set CLEARUN_KEY (and CLEARUN_URL if you changed the port) before starting your agent.
  * If Clearun is closed, your agent works as normal.
  * If your agent crashes or calls process.exit(), the last steps are still sent.
  */
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { spawnSync } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { randomUUID, timingSafeEqual } from 'node:crypto'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { basename } from 'node:path'
 
 export type StepType = 'agent' | 'model' | 'tool' | 'search' | 'other'
@@ -60,6 +65,26 @@ interface Working {
 }
 const active = new AsyncLocalStorage<Working>()
 
+export type Mode = 'live' | 'test' | 'attack'
+export interface CallOptions {
+  runId?: string | undefined
+  mode?: Mode | undefined
+  version?: string | undefined
+}
+const readMode = (value: unknown, other: Mode): Mode => (value === 'live' || value === 'test' || value === 'attack' ? value : other)
+/** The test that Clearun asked for. */
+const calls = new AsyncLocalStorage<{ id: string | undefined; mode: Mode; version: string | undefined }>()
+/** A program that Clearun starts for one question is told about it in its environment. */
+const programCall = { id: process.env.CLEARUN_RUN_ID || undefined, mode: readMode(process.env.CLEARUN_MODE, 'live'), version: process.env.CLEARUN_VERSION || undefined }
+
+/** Gives the next traced run inside `fn` this id, so Clearun can find it. */
+export function runAs<R>(options: CallOptions, fn: () => R): R {
+  return calls.run({ id: text(options.runId), mode: readMode(options.mode, 'test'), version: text(options.version) }, fn)
+}
+
+/** Why the agent is running. */
+export const mode = (): Mode => (calls.getStore() ?? programCall).mode
+
 export function configure(options: Settings): void {
   Object.assign(settings, options)
   retryAt = 0
@@ -72,8 +97,11 @@ export function trace<A extends unknown[], R>(options: TraceOptions, fn: (...arg
     const work = () => fn.apply(this, args)
     if (active.getStore()) return record(name, { type: 'agent', input }, work)
 
+    const call = calls.getStore() ?? programCall
+    const given = call.id
+    call.id = undefined // only for the first run
     const run = {
-      id: randomUUID(), name, agent: text(options.agent ?? settings.agent) ?? 'my-agent', version: text(options.version ?? settings.version),
+      id: given ?? randomUUID(), source: call.mode, name, agent: text(options.agent ?? settings.agent) ?? 'my-agent', version: call.version ?? text(options.version ?? settings.version),
       conversation_id: text(options.conversationId), tags: Array.isArray(options.tags) ? options.tags.map(text) : undefined, status: 'running', start_us: now(), input: snapshot(input),
     }
     add('runs', run)
@@ -350,6 +378,72 @@ export async function flush(timeoutMs = 2000): Promise<void> {
   }
   await Promise.race([work(), timeUp])
   clearTimeout(stop)
+}
+
+async function readAll(stream: AsyncIterable<unknown>, max = 20_000_000): Promise<string> {
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const chunk of stream) {
+    size += (chunk as Buffer).length
+    if (size <= max) chunks.push(chunk as Buffer)
+  }
+  if (size > max) throw new Error('The question is too large.')
+  return Buffer.concat(chunks).toString('utf8')
+}
+
+/**
+ * Answers test questions from Clearun with your function. This computer only, and only with the Clearun key.
+ * Returns the web server, or nothing when Clearun started this program for one question.
+ */
+export async function serve(fn: (input: never) => unknown, { port = 4750 }: { port?: number } = {}): Promise<Server | undefined> {
+  const answer = async (call: { input?: unknown; run_id?: string; mode?: Mode; version?: string }) => {
+    const output = await runAs({ runId: call.run_id, mode: call.mode, version: call.version }, async () => fn(call.input as never))
+    await flush()
+    return JSON.stringify({ output: snapshot(output) ?? null })
+  }
+
+  if (process.env.CLEARUN_RUN_ID) {
+    const reply = await answer(JSON.parse(await readAll(process.stdin)))
+    await new Promise((done) => process.stdout.write(`\n${reply}\n`, done))
+    // The program ends by itself. If something such as a database connection is still open, it is ended after a moment.
+    // Not at once: Node can crash on Windows when it is ended straight after a web request.
+    setTimeout(() => process.exit(0), 500).unref()
+    return undefined
+  }
+
+  const handle = async (req: IncomingMessage, res: ServerResponse) => {
+    const send = (status: number, body: string) => void res.writeHead(status, { 'content-type': 'application/json' }).end(body)
+    const refuse = (status: number, reason: string) => send(status, JSON.stringify({ error: reason }))
+    let body: string
+    try {
+      body = await readAll(req)
+    } catch (error) {
+      return refuse(413, (error as Error).message)
+    }
+    if (req.method !== 'POST') return refuse(405, 'This address answers test questions from Clearun.')
+    if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host ?? '') || req.headers.origin) return refuse(403, 'Only Clearun on this computer can use this address.')
+    const { key } = target()
+    const given = Buffer.from(req.headers.authorization ?? '')
+    const wanted = Buffer.from(`Bearer ${key}`)
+    if (!key || given.length !== wanted.length || !timingSafeEqual(given, wanted)) return refuse(401, 'The Clearun key is missing or wrong. Set CLEARUN_KEY for this agent.')
+    let call: unknown
+    try {
+      call = JSON.parse(body)
+    } catch {
+      // Refused below.
+    }
+    if (typeof call !== 'object' || call === null) return refuse(400, 'The question is not valid JSON.')
+    try {
+      send(200, await answer(call))
+    } catch (error) {
+      await flush()
+      refuse(500, describe(error))
+    }
+  }
+  const server = createServer((req, res) => void handle(req, res).catch(() => res.destroy()))
+  await new Promise<void>((done, fail) => server.once('error', fail).listen(port, '127.0.0.1', done))
+  console.error(`Ready for tests from Clearun at http://127.0.0.1:${port}`)
+  return server
 }
 
 let triedAtExit = false

@@ -143,11 +143,11 @@ JavaScript has the same as `runAs(options, fn)`, `mode()` and `serve(fn, { port 
 
 The agent receives `{ "input", "run_id", "mode", "version", "prompt_version" }` and returns `{ "output" }`. A command gets it on standard input, plus `CLEARUN_RUN_ID`, `CLEARUN_MODE`, `CLEARUN_URL` and `CLEARUN_KEY`, which the kits use by themselves. Its last line is read as JSON; if that is not possible, all printed text is the output. `run_id` is 32 hex characters and an address also gets a matching `traceparent` header, so OpenTelemetry agents join the same run.
 
-- [ ] **Step 1: Write failing tests:** both kinds return the output, and the agent's own steps are stored under the given `run_id` with source `test`, for both kits; two overlapping requests to `serve` keep separate ids; text such as `"; rm -rf x` and `$(whoami)` in a question arrives unchanged; a wrong key gives 401; a crash gives the last lines of its error text; a hang ends at the timeout and the process and its children are gone; output above 1 MB is refused with a reason; the key is not sent to `http://example.test`; a folder with spaces works.
-- [ ] **Step 2:** run the three test files - Expected: FAIL.
-- [ ] **Step 3: Implement.** Stop a command on Windows with `taskkill /T /F /PID` for the process Clearun started, elsewhere by its process group.
-- [ ] **Step 4:** `npm test` and `npm run test:py` - Expected: PASS.
-- [ ] **Step 5: Commit** `feat: call an agent by address or command`.
+- [x] **Step 1: Write failing tests:** both kinds return the output, and the agent's own steps are stored under the given `run_id` with source `test`, for both kits; two overlapping requests to `serve` keep separate ids; text such as `"; rm -rf x` and `$(whoami)` in a question arrives unchanged; a wrong key gives 401; a crash gives the last lines of its error text; a hang ends at the timeout and the process and its children are gone; output above 1 MB is refused with a reason; the key is not sent to `http://example.test`; a folder with spaces works.
+- [x] **Step 2:** run the three test files - Expected: FAIL.
+- [x] **Step 3: Implement.** Stop a command on Windows with `taskkill /T /F /PID` for the process Clearun started, elsewhere by its process group.
+- [x] **Step 4:** `npm test` and `npm run test:py` - Expected: PASS.
+- [x] **Step 5: Commit** `feat: call an agent by address or command`.
 
 ### Task 4: One queue for the local AI
 
