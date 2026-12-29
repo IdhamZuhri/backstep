@@ -84,7 +84,7 @@ export function createRunner({ db, ai, asker, traceWaitMs = 3000 }: RunnerDeps) 
         await answer(item)
       } catch (problem) {
         if (signal.aborted) return
-        const error = `Clearun could not work with this answer: ${(problem as Error).message}`
+        const error = hideText(db, `Clearun could not work with this answer: ${(problem as Error).message}`)
         db.prepare("update runs set status = 'error', error = ?, end_us = coalesce(end_us, ?) where id = ?").run(error, nowUs(), item.run_id!)
         db.prepare("update experiment_items set status = 'done', verdict = 'fail', error = ?, outcomes = '[]' where experiment_id = ? and example_id = ? and repeat = ?").run(error, id, item.example_id!, item.repeat!)
       }

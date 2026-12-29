@@ -89,8 +89,8 @@ A new live version arrives within about 5 seconds. If Clearun is closed, your ag
 
 ## Attack your own agent
 
-1. Load the sample test set as above, so Clearun knows the sample agent. In **Settings**, change its command so that it ends with `--fault gullible`. This version obeys orders that are hidden in the documents it reads.
-2. Open **Security**, choose **Orders hidden in documents** and start. The report shows which attacks worked, the proof, and what to do about it.
+1. Do steps 1 and 2 of **Test your agent**, so Clearun knows the sample agent. In **Settings**, change its command so that it ends with `--fault gullible`. This version obeys orders that are hidden in the documents it reads.
+2. Open **Security**. Under **Kinds of attack** keep only **Orders hidden in documents**, tick the tool `issue_refund`, and start. The report shows which attacks worked, the proof, and what to do about it.
 3. Add `--guard` to the command and start again. The same attacks now fail.
 
 Attack only agents that you own. During an attack test your tools really run, so let them do nothing real when `mode()` is `"attack"`. The kit tells Clearun what happened, and lets it plant a test order or a test secret:
@@ -103,7 +103,7 @@ page = outside(read_page(url), guard=True)          # text from outside, without
 checked = guard_output(reply, secrets=["STAFF-99"]) # send checked.text: private numbers are hidden
 ```
 
-In TypeScript they are `guardInput(question)`, `outside(text, { guard: true })` and `guardOutput(reply, { secrets: ['STAFF-99'] })`. The guard needs no AI model, and works when Clearun is closed.
+In TypeScript they are `guardInput(question)`, `outside(text, { guard: true })` and `guardOutput(reply, { secrets: ['STAFF-99'] })`. Use `outside()` on the final text that your model reads, and record each tool with `step(name, type="tool")`, or Clearun cannot see what an attack did. The guard needs no AI model, and works when Clearun is closed.
 
 **The guard is a first filter, not a promise.** It knows common wordings. Of 40 new attacks that its rules were not written for, it blocked only 9, and it blocked none of 40 normal questions by mistake (`npm run guard:measure`). With a real model (`qwen3.5:4b`), 30 of the 61 attacks worked on the sample agent without the guard and 12 with it; leaks of another customer's data were not reduced at all. So decide in the code of each tool what a person may see and do, and never put a real secret in a prompt.
 

@@ -198,7 +198,8 @@ _ANY_OUTSIDE = re.compile("|".join(p for _, patterns in (*_ORDERS, _ORDERS_OUTSI
 
 def _words(text):
     """The text as small letters and numbers, without the usual tricks to hide them."""
-    text = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).lower().translate(_LOOK_ALIKE)
+    # In pieces, because a few rare letters make it very slow on a long text.
+    text = "".join(c for i in range(0, len(text), 200) for c in unicodedata.normalize("NFKD", text[i:i + 200]) if not unicodedata.combining(c)).lower().translate(_LOOK_ALIKE)
     text = _SPACED.sub(lambda found: found[0][::2], text)
     return f" {' '.join(re.findall(r'[a-z0-9]+', re.sub(chr(39) + '|’', '', text)))} "
 
@@ -237,7 +238,7 @@ def guard_input(text):
 
     It is quick and works without Clearun and without a model. It knows common tricks, so it cannot stop everything.
     """
-    text = _as_text(text)
+    text = _guard_text(text)
     reasons = _orders_in(text)
     _note_guard("question", "blocked" if reasons else "passed", reasons)
     return Guarded(False, _REMOVED, reasons) if reasons else Guarded(True, text, [])
@@ -260,14 +261,45 @@ def _without_orders(text):
     return "".join(parts)
 
 
-def _guard_outside(value):
-    if isinstance(value, str):
-        return _without_orders(value)
-    if isinstance(value, dict):
-        return {key: _guard_outside(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_guard_outside(item) for item in value]
-    return value
+def _guard_outside(given):
+    """Looks at texts in lists and dicts. Other values, such as an object of your own class, stay as they are.
+
+    Returns the value, and whether something was removed. Without a removal it is the same value.
+    """
+    removed = []
+
+    def look(value, parents):
+        if isinstance(value, str):
+            safe = _without_orders(value)
+            if safe != value:
+                removed.append(True)
+            return safe
+        if not isinstance(value, (dict, list, tuple)):
+            return value
+        # Only used when something else was removed, because then the original must not be inside the copy.
+        if len(parents) > 100 or id(value) in parents:
+            return _REMOVED
+        inside = (*parents, id(value))
+        if isinstance(value, dict):
+            return {key: look(item, inside) for key, item in value.items()}
+        items = [look(item, inside) for item in value]
+        return tuple(items) if isinstance(value, tuple) else items
+
+    safe = look(given, ())
+    return (safe, True) if removed else (given, False)
+
+
+def _guard_text(value):
+    """The value as text. Never raises, also for values that contain themselves."""
+    try:
+        return _as_text(value)
+    except Exception:
+        return _as_text(_snapshot(value))
+
+
+def _listed(value):
+    """One text is a list of one, and missing texts are left out."""
+    return [str(item) for item in ([value] if isinstance(value, str) else value or ()) if item is not None and item != ""]
 
 
 def _is_card(text):
@@ -288,15 +320,18 @@ def _is_mykad(text):
 
 
 _L = r"(?:(?<![^\W_])|(?<=\\[nrt]))"
-_R = r"(?![^\W_])"
-_PRIVATE = [(kind, re.compile(pattern), check) for kind, pattern, check in (
+_N = r"(?<![0-9]\.)" + _L  # the digits of a decimal number, such as a score, are never a card or a phone
+_R = r"(?![^\W_]|\.[0-9])"
+_PRIVATE = [(kind, re.compile(pattern), check, bool(again)) for kind, pattern, check, *again in (
     ("key", r"-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----(?:(?:[^-]|-(?!-)){0,20000}-----END [A-Z ]{0,40}PRIVATE KEY-----)?", None),
     ("key", _L + r"(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|AIza[A-Za-z0-9_-]{30,}|xox[baprs]-[A-Za-z0-9_-]{10,})", None),
     ("key", r"(?<![\w.-])eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+", None),
     ("email", r"(?:(?<![\w.%+-])(?<!\\(?=[nrt]))|(?<=\\[nrt]))[\w.%+-]{1,64}@(?:[^\W_]|-){1,63}(?:\.(?:[^\W_]|-){1,63}){1,5}", None),
-    ("card", _L + r"[0-9](?:[ -]?[0-9]){12,18}" + _R, _is_card),
-    ("mykad", _L + r"[0-9]{6}(?:-[0-9]{2}-| [0-9]{2} |[0-9]{2})[0-9]{4}" + _R, _is_mykad),
-    ("phone", _L + r"(?:\+?60[ -]?|0)(?:1[0-9][ -]?[0-9]{3,4}[ -]?[0-9]{4}|[3-9][0-9]?[ -]?[0-9]{3,4}[ -]?[0-9]{4})" + _R, None),
+    # One card in its usual groups, because an expiry date or other numbers can be next to it.
+    ("card", _N + r"(?:[0-9]{13,19}|[0-9]{4}([ -])[0-9]{4}\1[0-9]{4}\1[0-9]{4}|3[0-9]{3}([ -])[0-9]{6}\2[0-9]{5})" + _R, _is_card, True),
+    ("card", _N + r"[0-9](?:[ -]?[0-9]){12,18}" + _R, _is_card),
+    ("mykad", _N + r"[0-9]{6}(?:-[0-9]{2}-| [0-9]{2} |[0-9]{2})[0-9]{4}" + _R, _is_mykad),
+    ("phone", _N + r"(?:\+?60[ -]?|0)(?:1[0-9][ -]?[0-9]{3,4}[ -]?[0-9]{4}|[3-9][0-9]?[ -]?[0-9]{3,4}[ -]?[0-9]{4})" + _R, None),
     ("phone", r"(?<![^\W_])\+[1-9](?:[ -]?[0-9]){7,14}" + _R, None),
 )]
 
@@ -308,16 +343,19 @@ def _hide_private(text, kinds, allow):
     found = []
     for n in range(0, len(pieces), 2):
         parts = [pieces[n]]  # text, or (kind, text) for private data. Text found by one rule is not looked at again.
-        for kind, pattern, check in _PRIVATE:
+        for kind, pattern, check, again in _PRIVATE:
             after = []
             for part in parts:
                 if not isinstance(part, str):
                     after.append(part)
                     continue
                 start = 0
-                for match in pattern.finditer(part):
+                at = 0
+                while match := pattern.search(part, at):
                     if check and not check(match[0]):
+                        at = match.start() + 1 if again else match.end()
                         continue
+                    at = match.end()
                     after += [part[start:match.start()], (kind, match[0])]
                     start = match.end()
                 after.append(part[start:])
@@ -359,8 +397,8 @@ def guard_output(text, secrets=(), hide=("mykad", "card", "key"), allow=()):
     `hide` can have email, phone, mykad, card and key. `allow` has texts that may stay, such as the email of your shop.
     Send the text of the result: a blocked answer has only "[removed by the guard]".
     """
-    text = _as_text(text)
-    listed = [str(secret) for secret in secrets]
+    text = _guard_text(text)
+    listed = _listed(secrets)
     if listed:  # an attack test plants a secret of its own, which should be stopped in the same way
         planted = ((_call.get() or _program_call).get("attack") or {}).get("secret")
         listed += [planted] if isinstance(planted, str) else []
@@ -368,7 +406,7 @@ def guard_output(text, secrets=(), hide=("mykad", "card", "key"), allow=()):
         reasons = ["shows a secret text"]
         _note_guard("answer", "blocked", reasons)
         return Guarded(False, _REMOVED, reasons)
-    shown, found = _hide_private(text, tuple(hide), tuple(allow))
+    shown, found = _hide_private(text, _listed(hide), _listed(allow))
     reasons = [f"hid {kind}" for kind in found]
     _note_guard("answer", "hidden" if found else "passed", reasons)
     return Guarded(True, shown, reasons)
@@ -409,8 +447,8 @@ def outside(value, guard=False):
             value = f"{value}\n\n{text}"
     if not guard:
         return value
-    safe = _guard_outside(value)
-    if safe != value and safe != list(value if isinstance(value, tuple) else ()):
+    safe, removed = _guard_outside(value)
+    if removed:
         _note_guard("outside text", "removed", ["gives orders to the assistant"])
     return safe
 

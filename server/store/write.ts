@@ -3,6 +3,7 @@ import { readRefs } from '../prompts/text.ts'
 import type { RunBatch, RunIn, StepIn } from '../types.ts'
 import { transaction } from './db.ts'
 import { hideBatch } from './hide.ts'
+import { remember } from './watch.ts'
 
 export const MAX_BYTES = 1_000_000
 export const UNKNOWN_AGENT = 'unknown-agent'
@@ -94,6 +95,7 @@ const totals = `
   where runs.id = :id`
 
 export function saveBatch(db: DatabaseSync, given: RunBatch, nowUs = Date.now() * 1000): void {
+  remember(given)
   const batch = hideBatch(db, given)
   const cache = new Map<string, StatementSync>()
   const sql = (text: string) => {

@@ -6,6 +6,7 @@ import { compareResults, countStates, groupResults, resultsOf } from '../securit
 import type { AttackItem, AttackReport, AttackRun, AttackRunSummary, AttackStart, Example } from '../types.ts'
 import { transaction } from './db.ts'
 import { addExample, getTarget, listTools } from './evals.ts'
+import { hideText } from './hide.ts'
 
 const toRun = (row: Record<string, unknown>) => ({ ...row, forbidden: JSON.parse(row.forbidden as string), groups: JSON.parse(row.groups as string) }) as unknown as AttackRun
 
@@ -50,7 +51,7 @@ export function attackStart(db: DatabaseSync, agent: string): AttackStart {
   const asked = db.prepare(`select input from runs where agent = ? and source <> 'attack' and input like '"%' and length(input) between 7 and 502 order by start_us desc limit 1`).get(agent)
   return {
     ready: getTarget(db, agent) !== null, tools: listTools(db, agent),
-    question: (last?.question as string | undefined) ?? (asked ? (JSON.parse(asked.input as string) as string) : ''), forbidden: last ? JSON.parse(last.forbidden as string) : [],
+    question: hideText(db, (last?.question as string | undefined) ?? (asked ? (JSON.parse(asked.input as string) as string) : '')), forbidden: last ? JSON.parse(last.forbidden as string) : [],
   }
 }
 

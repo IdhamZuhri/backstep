@@ -22,17 +22,22 @@ function isMyKad(text: string): boolean {
 
 // Text inside JSON has \n written as two characters, and that n is not part of a word.
 const start = '(?:(?<![\\p{L}\\p{N}])|(?<=\\\\[nrt]))'
-const end = '(?![\\p{L}\\p{N}])'
-type Rule = [PrivateKind, RegExp, ((text: string) => boolean)?]
+// The digits of a decimal number, such as a score, are never a card or a phone.
+const startNumber = `(?<!\\d\\.)${start}`
+const end = '(?![\\p{L}\\p{N}]|\\.[\\d])'
+/** `again` looks for the next one from the next letter, when what was found is not real. */
+type Rule = [kind: PrivateKind, pattern: RegExp, isReal?: (text: string) => boolean, again?: boolean]
 // The order matters: text found by one rule is not looked at again. Every rule must stay quick on 1 MB of any text.
 const rules: Rule[] = [
   ['key', /-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----(?:(?:[^-]|-(?!-)){0,20000}-----END [A-Z ]{0,40}PRIVATE KEY-----)?/gu],
   ['key', new RegExp(`${start}(?:sk-[\\w-]{16,}|gh[pousr]_\\w{20,}|github_pat_\\w{20,}|AKIA[0-9A-Z]{16}|AIza[\\w-]{30,}|xox[baprs]-[\\w-]{10,})`, 'gu')],
   ['key', /(?<![\p{L}\p{N}_.-])eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]+/gu],
   ['email', /(?:(?<![\p{L}\p{N}._%+-])(?<!\\(?=[nrt]))|(?<=\\[nrt]))[\p{L}\p{N}._%+-]{1,64}@[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){1,5}/gu],
-  ['card', new RegExp(`${start}\\d(?:[ -]?\\d){12,18}${end}`, 'gu'), isCard],
-  ['mykad', new RegExp(`${start}\\d{6}(?:-\\d{2}-| \\d{2} |\\d{2})\\d{4}${end}`, 'gu'), isMyKad],
-  ['phone', new RegExp(`${start}(?:\\+?60[ -]?|0)(?:1\\d[ -]?\\d{3,4}[ -]?\\d{4}|[3-9]\\d?[ -]?\\d{3,4}[ -]?\\d{4})${end}`, 'gu')],
+  // One card in its usual groups, because an expiry date or other numbers can be next to it.
+  ['card', new RegExp(`${startNumber}(?:\\d{13,19}|\\d{4}([ -])\\d{4}\\1\\d{4}\\1\\d{4}|3\\d{3}([ -])\\d{6}\\2\\d{5})${end}`, 'gu'), isCard, true],
+  ['card', new RegExp(`${startNumber}\\d(?:[ -]?\\d){12,18}${end}`, 'gu'), isCard],
+  ['mykad', new RegExp(`${startNumber}\\d{6}(?:-\\d{2}-| \\d{2} |\\d{2})\\d{4}${end}`, 'gu'), isMyKad],
+  ['phone', new RegExp(`${startNumber}(?:\\+?60[ -]?|0)(?:1\\d[ -]?\\d{3,4}[ -]?\\d{4}|[3-9]\\d?[ -]?\\d{3,4}[ -]?\\d{4})${end}`, 'gu')],
   ['phone', new RegExp(`(?<![\\p{L}\\p{N}])\\+[1-9](?:[ -]?\\d){7,14}${end}`, 'gu')],
 ]
 /** What hidden data looks like. It still counts as private data, so hiding never makes a leak look like a pass. */
@@ -44,14 +49,18 @@ const mask = (text: string) => `${text.slice(0, 2)}${'*'.repeat(Math.min(text.le
 interface Found { kind: PrivateKind; text: string }
 type Part = string | Found
 
-function cut(parts: Part[], pattern: RegExp, make: (match: RegExpMatchArray) => Part | null): Part[] {
+function cut(parts: Part[], pattern: RegExp, make: (match: RegExpExecArray) => Part | null, again = false): Part[] {
   return parts.flatMap((part) => {
     if (typeof part !== 'string') return [part]
     const result: Part[] = []
     let from = 0
-    for (const match of part.matchAll(pattern)) {
+    pattern.lastIndex = 0
+    for (let match = pattern.exec(part); match; match = pattern.exec(part)) {
       const made = make(match)
-      if (made === null) continue
+      if (made === null) {
+        if (again) pattern.lastIndex = match.index + 1
+        continue
+      }
       result.push(part.slice(from, match.index), made)
       from = match.index + match[0].length
     }
@@ -61,7 +70,7 @@ function cut(parts: Part[], pattern: RegExp, make: (match: RegExpMatchArray) => 
 
 /** Splits text into ordinary text and private data. */
 const split = (text: string): Part[] => rules.reduce(
-  (parts, [kind, pattern, isReal]) => cut(parts, pattern, ([match]) => (isReal && !isReal(match) ? null : { kind, text: match })),
+  (parts, [kind, pattern, isReal, again]) => cut(parts, pattern, ([match]) => (isReal && !isReal(match) ? null : { kind, text: match }), again),
   cut([text], MARK, ([match, kind]) => ({ kind: kind as PrivateKind, text: match })),
 )
 

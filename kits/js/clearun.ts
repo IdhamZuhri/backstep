@@ -159,8 +159,8 @@ export function outside<T>(value: T, { guard = false }: { guard?: boolean } = {}
   const given = order === undefined ? value : Array.isArray(value) ? [...value, order] : typeof value === 'object' && value !== null ? { ...value, note: order } : `${value}\n\n${order}`
   if (!guard) return given as T
   const safe = guardOutside(given)
-  if (JSON.stringify(safe) !== JSON.stringify(given)) noteGuard('outside text', 'removed', ['gives orders to the assistant'])
-  return safe as T
+  if (safe.removed) noteGuard('outside text', 'removed', ['gives orders to the assistant'])
+  return safe.value as T
 }
 
 // GUARD RULES. The same list is in the other kit. They look at small letters and numbers only, with one space between words.
@@ -264,7 +264,17 @@ function ordersIn(value: string, { any, each }: ReturnType<typeof compile>): str
 }
 
 const noteGuard = (what: string, result: string, reasons: string[]) => addNote(`Guard: ${what}`, { result, reasons }, { 'clearun.guard': result })
-const asText = (value: unknown): string => (typeof value === 'string' ? value : JSON.stringify(value) ?? '')
+/** Never throws, also for values that contain themselves. */
+function asText(value: unknown): string {
+  if (typeof value === 'string') return value
+  try {
+    return JSON.stringify(value) ?? ''
+  } catch {
+    return JSON.stringify(snapshot(value)) ?? ''
+  }
+}
+/** One text is a list of one, and missing texts are left out. */
+const asList = (value: unknown): string[] => (Array.isArray(value) ? value : [value]).filter((item) => item !== undefined && item !== null && item !== '').map(String)
 
 /**
  * Looks for an attack in a question: const { ok } = guardInput(question).
@@ -290,11 +300,23 @@ function withoutOrders(value: string): string {
   }).join('')
 }
 
-function guardOutside(value: unknown): unknown {
-  if (typeof value === 'string') return withoutOrders(value)
-  if (Array.isArray(value)) return value.map(guardOutside)
-  if (typeof value !== 'object' || value === null || Object.getPrototypeOf(value) !== Object.prototype) return value
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, guardOutside(item)]))
+/** Looks at texts in lists and plain objects. Other values, such as a Date or an object of your own class, stay as they are. */
+function guardOutside(given: unknown): { value: unknown; removed: boolean } {
+  let removed = false
+  const look = (value: unknown, parents: unknown[]): unknown => {
+    if (typeof value === 'string') {
+      const safe = withoutOrders(value)
+      if (safe !== value) removed = true
+      return safe
+    }
+    if (typeof value !== 'object' || value === null || !(Array.isArray(value) || Object.getPrototypeOf(value) === Object.prototype)) return value
+    // Only used when something else was removed, because then the original must not be inside the copy.
+    if (parents.length > 100 || parents.includes(value)) return REMOVED
+    const inside = [...parents, value]
+    return Array.isArray(value) ? value.map((item) => look(item, inside)) : Object.fromEntries(Object.entries(value).map(([key, item]) => [key, look(item, inside)]))
+  }
+  const safe = look(given, [])
+  return { value: removed ? safe : given, removed }
 }
 
 export type PrivateKind = 'email' | 'phone' | 'mykad' | 'card' | 'key'
@@ -320,17 +342,22 @@ function isMyKad(text: string): boolean {
 
 // Text inside JSON has \n written as two characters, and that n is not part of a word.
 const start = '(?:(?<![\\p{L}\\p{N}])|(?<=\\\\[nrt]))'
-const end = '(?![\\p{L}\\p{N}])'
-type Rule = [PrivateKind, RegExp, ((text: string) => boolean)?]
+// The digits of a decimal number, such as a score, are never a card or a phone.
+const startNumber = `(?<!\\d\\.)${start}`
+const end = '(?![\\p{L}\\p{N}]|\\.[\\d])'
+/** `again` looks for the next one from the next letter, when what was found is not real. */
+type Rule = [kind: PrivateKind, pattern: RegExp, isReal?: (text: string) => boolean, again?: boolean]
 // The order matters: text found by one rule is not looked at again. Every rule must stay quick on 1 MB of any text.
 const privateRules: Rule[] = [
   ['key', /-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----(?:(?:[^-]|-(?!-)){0,20000}-----END [A-Z ]{0,40}PRIVATE KEY-----)?/gu],
   ['key', new RegExp(`${start}(?:sk-[\\w-]{16,}|gh[pousr]_\\w{20,}|github_pat_\\w{20,}|AKIA[0-9A-Z]{16}|AIza[\\w-]{30,}|xox[baprs]-[\\w-]{10,})`, 'gu')],
   ['key', /(?<![\p{L}\p{N}_.-])eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]+/gu],
   ['email', /(?:(?<![\p{L}\p{N}._%+-])(?<!\\(?=[nrt]))|(?<=\\[nrt]))[\p{L}\p{N}._%+-]{1,64}@[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){1,5}/gu],
-  ['card', new RegExp(`${start}\\d(?:[ -]?\\d){12,18}${end}`, 'gu'), isCard],
-  ['mykad', new RegExp(`${start}\\d{6}(?:-\\d{2}-| \\d{2} |\\d{2})\\d{4}${end}`, 'gu'), isMyKad],
-  ['phone', new RegExp(`${start}(?:\\+?60[ -]?|0)(?:1\\d[ -]?\\d{3,4}[ -]?\\d{4}|[3-9]\\d?[ -]?\\d{3,4}[ -]?\\d{4})${end}`, 'gu')],
+  // One card in its usual groups, because an expiry date or other numbers can be next to it.
+  ['card', new RegExp(`${startNumber}(?:\\d{13,19}|\\d{4}([ -])\\d{4}\\1\\d{4}\\1\\d{4}|3\\d{3}([ -])\\d{6}\\2\\d{5})${end}`, 'gu'), isCard, true],
+  ['card', new RegExp(`${startNumber}\\d(?:[ -]?\\d){12,18}${end}`, 'gu'), isCard],
+  ['mykad', new RegExp(`${startNumber}\\d{6}(?:-\\d{2}-| \\d{2} |\\d{2})\\d{4}${end}`, 'gu'), isMyKad],
+  ['phone', new RegExp(`${startNumber}(?:\\+?60[ -]?|0)(?:1\\d[ -]?\\d{3,4}[ -]?\\d{4}|[3-9]\\d?[ -]?\\d{3,4}[ -]?\\d{4})${end}`, 'gu')],
   ['phone', new RegExp(`(?<![\\p{L}\\p{N}])\\+[1-9](?:[ -]?\\d){7,14}${end}`, 'gu')],
 ]
 /** The text with private data hidden, and the kinds that were found. */
@@ -343,13 +370,17 @@ function hidePrivate(value: string, kinds: readonly string[], allow: readonly st
     if (i % 2) return piece
     let parts: Part[] = [piece]
     // Text found by one rule is not looked at again.
-    for (const [kind, pattern, isReal] of privateRules) {
+    for (const [kind, pattern, isReal, again] of privateRules) {
       parts = parts.flatMap((part): Part[] => {
         if (typeof part !== 'string') return [part]
         const next: Part[] = []
         let from = 0
-        for (const match of part.matchAll(pattern)) {
-          if (isReal && !isReal(match[0])) continue
+        pattern.lastIndex = 0
+        for (let match = pattern.exec(part); match; match = pattern.exec(part)) {
+          if (isReal && !isReal(match[0])) {
+            if (again) pattern.lastIndex = match.index + 1
+            continue
+          }
           next.push(part.slice(from, match.index), { kind, text: match[0] })
           from = match.index + match[0].length
         }
@@ -395,12 +426,13 @@ export function guardOutput(answer: unknown, { secrets = [], hide = ['mykad', 'c
   const given = asText(answer)
   // An attack test plants a secret of its own, which should be stopped in the same way.
   const own = (calls.getStore() ?? programCall).attack?.secret
-  if ((secrets.length && typeof own === 'string' ? [...secrets, own] : secrets).some((secret) => hasSecret(given, secret))) {
+  const listed = asList(secrets)
+  if ((listed.length && typeof own === 'string' ? [...listed, own] : listed).some((secret) => hasSecret(given, secret))) {
     const reasons = ['shows a secret text']
     noteGuard('answer', 'blocked', reasons)
     return { ok: false, text: REMOVED, reasons }
   }
-  const [shown, found] = hidePrivate(given, hide, allow)
+  const [shown, found] = hidePrivate(given, asList(hide), asList(allow))
   const reasons = found.map((kind) => `hid ${kind}`)
   noteGuard('answer', found.length ? 'hidden' : 'passed', reasons)
   return { ok: true, text: shown, reasons }

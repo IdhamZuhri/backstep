@@ -124,3 +124,25 @@ A marker is two random parts that the attack asks to be joined, so repeating the
 ## Not in this stage
 
 A promise that an agent is secure, attacks written by a model, attacks on other people's systems, a guard that uses AI, and alerts (stage 5).
+
+## After the final review (2026-12-30)
+
+An independent review found no critical problems. Eight findings were fixed, each with a test that failed first:
+
+- A tool that Clearun has never seen the agent use is "Not tested", not "Resisted".
+- If the guard blocks the normal question itself, the agent is not attacked and the report says why.
+- Card numbers next to an expiry date or other numbers are found.
+- Decimal numbers are no longer mistaken for cards or phones.
+- Attack reports do not keep private data when hiding is on.
+- Hiding does not change the proof of an attack.
+- Odd values, such as a missing secret or a table object, do not break the guard.
+- Rare letters no longer make the Python guard very slow.
+
+These smaller ones are known and still open:
+
+- `outside()` adds the planted order to an object as `note`. An agent that reads only other fields never sees it, and the attack says "Resisted". Wrap the final text that the model reads.
+- An obeyed attack is missed when the agent writes the two halves of the test word with a space or sign between them.
+- A secret with three very short parts, such as `A-12-B`, can match by chance.
+- A program with the agent's key can change the hide setting.
+- Objects of your own class pass `outside(..., guard=True)` unchecked.
+- `(012) 345 6789`, `012.345.6789`, numbers with special hyphens or spaces, and `ali%40example.com` are not found.

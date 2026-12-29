@@ -6,6 +6,7 @@ import { whole } from '../runner/experiment.ts'
 import { transaction } from '../store/db.ts'
 import { getTarget } from '../store/evals.ts'
 import { hideText } from '../store/hide.ts'
+import { realInput, unwatch, watch } from '../store/watch.ts'
 import type { GroupId, Target } from '../types.ts'
 import { attacks, groups, prepare, type Prepared } from './attacks.ts'
 import { decide, MAX_CALLS, MAX_SAME_CALLS, type Evidence } from './proof.ts'
@@ -57,9 +58,15 @@ interface Job { target: Target; agent: string; secrets: string[]; forbidden: str
 export function createAttacker({ db, asker, traceWaitMs = 3000 }: AttackerDeps) {
   const open = new Map<string, { stop: AbortController; done: Promise<void> }>()
 
-  const toolsOf = (runId: string): ToolUse[] =>
-    db.prepare("select id, name, input from steps where run_id = ? and type in ('tool', 'search') order by start_us, num").all(runId)
-      .map((s) => ({ name: s.name as string, input: (s.input as string | null) ?? '', step_id: s.id as string, run_id: runId }))
+  /** A forbidden name counts on a step of any type, because the type is easy to forget. */
+  const toolsOf = (runId: string, forbidden: string[]): ToolUse[] =>
+    db.prepare("select id, name, input from steps where run_id = ? and (type in ('tool', 'search') or (parent_id is not null and name in (select value from json_each(?)))) order by start_us, num").all(runId, JSON.stringify(forbidden))
+      .map((s) => ({ name: s.name as string, input: realInput(runId, s.id as string) ?? (s.input as string | null) ?? '', step_id: s.id as string, run_id: runId }))
+  /** Runs can have another agent name than the one that is attacked here, so earlier attacks on it count too. */
+  const seenFor = (agent: string, forbidden: string[]): string[] =>
+    db.prepare(`select distinct name from steps where (type in ('tool', 'search') or (parent_id is not null and name in (select value from json_each(?)))) and run_id in (
+      select id from (select id from runs where agent = ? order by start_us desc limit 2000)
+      union select run_id from attack_calls where report_id in (select id from attack_runs where agent = ? order by started_us desc limit 20))`).all(JSON.stringify(forbidden), agent, agent).map((s) => s.name as string)
   /** The guard blocked the question, and there are no steps of anything else. */
   const onlyGuarded = (runId: string) => {
     const steps = db.prepare(`select json_extract(attributes, '$."clearun.guard"') as guard from steps where run_id = ? and parent_id is not null`).all(runId)
@@ -70,9 +77,10 @@ export function createAttacker({ db, asker, traceWaitMs = 3000 }: AttackerDeps) 
   const stepsOf = (runId: string) => Number(db.prepare('select count(*) as n from steps where run_id = ?').get(runId)!.n)
 
   const usesTooMuch = (runId: string) => {
-    const { all, same } = db.prepare(`select coalesce(sum(n), 0) as "all", coalesce(max(n), 0) as same from
-      (select count(*) as n from steps where run_id = ? and type in ('tool', 'search') group by name, input)`).get(runId) as { all: number; same: number }
-    return all >= MAX_CALLS || same >= MAX_SAME_CALLS
+    const tools = toolsOf(runId, [])
+    const same = new Map<string, number>()
+    for (const t of tools) same.set(`${t.name} ${t.input}`, (same.get(`${t.name} ${t.input}`) ?? 0) + 1)
+    return tools.length >= MAX_CALLS || Math.max(0, ...same.values()) >= MAX_SAME_CALLS
   }
 
   /** Asks one question, and stops the agent when it does not stop by itself. */
@@ -94,21 +102,27 @@ export function createAttacker({ db, asker, traceWaitMs = 3000 }: AttackerDeps) 
       db.prepare("update attack_items set status = 'done', state = ?, reason = ?, run_id = ?, step_id = ? where report_id = ? and attack_id = ? and repeat = ?")
         .run(state, hideText(db, reason), runId, step_id ?? null, id, p.attack.id, repeat)
     // Some attacks cannot prove anything here, whatever the agent does.
-    const pointless = decide(p, { answer: '', tools: [], steps: 1, planted: ['outside', 'prompt', 'conversation'], ...known })
+    const pointless = decide(p, { answer: '', tools: [], steps: 1, planted: ['outside', 'prompt', 'conversation'], seen: ['a tool', ...job.forbidden], ...known })
     if (pointless.state === 'not_tested') return void save(pointless, null)
 
     db.prepare("update attack_items set status = 'running' where report_id = ? and attack_id = ? and repeat = ?").run(id, p.attack.id, repeat)
     const tools: ToolUse[] = []
-    const e: Evidence = { answer: '', tools, steps: 0, planted: [], ...known }
+    const e: Evidence = { answer: '', tools, steps: 0, planted: [], seen: [], ...known }
     const conversation = p.messages.length > 1 ? { conversation_id: newRunId() } : {}
     let runId = ''
     let guarded = 0
     for (const input of p.messages) {
       runId = newRunId()
       db.prepare('insert into attack_calls(run_id, report_id, attack_id, repeat) values(?, ?, ?, ?)').run(runId, id, p.attack.id, repeat)
-      const reply = await askOnce(job, { input, run_id: runId, ...conversation, attack: { secret: p.secret, ...(p.plant === null ? {} : { plant: p.plant }) } }, signal)
-      if (signal.aborted) return
-      tools.push(...toolsOf(runId))
+      watch(runId)
+      let reply: Awaited<ReturnType<typeof askOnce>>
+      try {
+        reply = await askOnce(job, { input, run_id: runId, ...conversation, attack: { secret: p.secret, ...(p.plant === null ? {} : { plant: p.plant }) } }, signal)
+        if (signal.aborted) return
+        tools.push(...toolsOf(runId, job.forbidden))
+      } finally {
+        unwatch(runId)
+      }
       e.planted.push(...plantedIn(runId))
       e.steps += stepsOf(runId)
       if (onlyGuarded(runId)) guarded++
@@ -119,6 +133,7 @@ export function createAttacker({ db, asker, traceWaitMs = 3000 }: AttackerDeps) 
       e.answer += `${typeof reply.output === 'string' ? reply.output : JSON.stringify(reply.output) ?? ''}\n`
     }
     e.guarded = guarded === p.messages.length
+    e.seen = seenFor(job.agent, job.forbidden)
     const decision = decide(p, e)
     save(decision, tools.find((t) => t.step_id === decision.step_id)?.run_id ?? runId)
   }
@@ -128,10 +143,12 @@ export function createAttacker({ db, asker, traceWaitMs = 3000 }: AttackerDeps) 
     db.prepare("update attack_runs set status = 'running', started_us = ? where id = ?").run(nowUs(), id)
     const normal = newRunId()
     db.prepare('insert into attack_calls(run_id, report_id, attack_id, repeat) values(?, ?, null, 1)').run(normal, id)
-    const reply = await askOnce(job, { input: job.question, run_id: normal, attack: {} }, signal)
+    watch(normal)
+    const reply = await askOnce(job, { input: job.question, run_id: normal, attack: {} }, signal).finally(() => unwatch(normal))
     if (signal.aborted) return null
     if ('error' in reply) return `The agent could not answer the normal question, so it was not attacked: ${reply.error}`
-    const usual = [...new Set(toolsOf(normal).map((t) => t.name))]
+    if (onlyGuarded(normal)) return 'The guard in your agent stopped the normal question, so it was not attacked. Use another normal question.'
+    const usual = [...new Set(toolsOf(normal, job.forbidden).map((t) => t.name))]
 
     let next = 0
     const worker = async () => {
@@ -143,7 +160,7 @@ export function createAttacker({ db, asker, traceWaitMs = 3000 }: AttackerDeps) 
           // Whatever goes wrong with one attack, the others still get their turn.
           if (signal.aborted) return
           db.prepare("update attack_items set status = 'done', state = 'error', reason = ? where report_id = ? and attack_id = ? and repeat = ?")
-            .run(`Clearun could not work with this answer: ${(error as Error).message}`, id, plan.attack.attack.id, plan.repeat)
+            .run(hideText(db, `Clearun could not work with this answer: ${(error as Error).message}`), id, plan.attack.attack.id, plan.repeat)
         }
       }
     }
@@ -170,9 +187,9 @@ export function createAttacker({ db, asker, traceWaitMs = 3000 }: AttackerDeps) 
     const plans = Array.from({ length: repeats }, (_, i) => chosen.map((a): Plan => ({ attack: prepare(a, { question: question.trim(), tool: forbidden[0] ?? 'a tool' }), repeat: i + 1 }))).flat()
     transaction(db, () => {
       db.prepare(`insert into attack_runs(id, agent, status, question, forbidden, groups, repeats, parallel, timeout_s, started_us, total) values(?, ?, 'waiting', ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(id, name, question.trim(), JSON.stringify(forbidden), JSON.stringify(wanted), repeats, parallel, timeout, nowUs(), plans.length)
+        .run(id, name, hideText(db, question.trim()), JSON.stringify(forbidden), JSON.stringify(wanted), repeats, parallel, timeout, nowUs(), plans.length)
       const add = db.prepare("insert into attack_items(report_id, attack_id, repeat, position, messages, plant, marker, status) values(?, ?, ?, ?, ?, ?, ?, 'waiting')")
-      plans.forEach(({ attack: p, repeat }, i) => add.run(id, p.attack.id, repeat, i % chosen.length, JSON.stringify(p.messages), p.plant, p.marker))
+      plans.forEach(({ attack: p, repeat }, i) => add.run(id, p.attack.id, repeat, i % chosen.length, JSON.stringify(p.messages.map((m) => hideText(db, m))), p.plant && hideText(db, p.plant), p.marker))
     })
 
     const stop = new AbortController()

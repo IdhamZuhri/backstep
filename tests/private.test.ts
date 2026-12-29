@@ -12,6 +12,20 @@ test('MyKad numbers with spaces are found, and times are not cards', () => {
   for (const text of ['901301 14 5678', '900101 1 45678', 'RM 100 200 3000']) assert.deepEqual(kindsIn(text), [], text)
 })
 
+test('a card number is found next to other numbers', () => {
+  for (const [text, shown] of [
+    ['Card 4111 1111 1111 1111 12/28 123', 'Card [hidden: card] 12/28 123'], ['Card 4111 1111 1111 1111 123', 'Card [hidden: card] 123'], ['ref 7 4111 1111 1111 1111', 'ref 7 [hidden: card]'],
+    ['1234 4111 1111 1111 1111', '1234 [hidden: card]'], ['4111111111111111 12/28', '[hidden: card] 12/28'], ['3782-822463-10005 1234', '[hidden: card] 1234'],
+  ] as const) assert.equal(hidePrivate(text, privateKinds), shown)
+})
+
+test('decimal numbers stay as they are', () => {
+  for (const text of ['score 0.0312345678', '0.4532015112830366', '4532015112830366.5', '[0.900101145678, -12.0123456789]']) assert.equal(hidePrivate(text, privateKinds), text)
+  let seed = 7
+  const numbers = Array.from({ length: 5000 }, () => (seed = (seed * 48271) % 2147483647) / 2147483647)
+  assert.equal(hidePrivate(JSON.stringify(numbers), privateKinds), JSON.stringify(numbers))
+})
+
 test('hiding replaces only what is asked for', () => {
   const text = 'Emel ali@example.com atau 012-345 6789, kad 4111 1111 1111 1111.'
   assert.equal(hidePrivate(text, ['email']), 'Emel [hidden: email] atau 012-345 6789, kad 4111 1111 1111 1111.')

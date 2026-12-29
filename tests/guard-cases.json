@@ -390,6 +390,20 @@
       "ok": true,
       "out": "IC 900101-14-5678",
       "reasons": []
+    },
+    {
+      "text": "Card 4111 1111 1111 1111 12/28 123, 4111111111111111 123",
+      "ok": true,
+      "out": "Card [hidden: card] 12/28 123, [hidden: card] 123",
+      "reasons": [
+        "hid card"
+      ]
+    },
+    {
+      "text": "The score is 0.4532015112830366.",
+      "ok": true,
+      "out": "The score is 0.4532015112830366.",
+      "reasons": []
     }
   ]
 }
