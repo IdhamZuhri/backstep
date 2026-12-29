@@ -1,10 +1,11 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { Price } from '../../../server/types.ts'
 import { change, get, useData, type ApiError } from '../api.ts'
 import { count, plural } from '../format.ts'
 import { Link } from '../router.tsx'
 import { Connect } from '../ui/Connect.tsx'
 import { Code, CopyButton, Notice, Select, usePageTitle } from '../ui/parts.tsx'
+import { setTheme, themes, useTheme, type Theme } from '../ui/theme.tsx'
 
 interface Saved { url: string; key: string; version: string; data_dir: string | null; prices: Price[]; keep_days: number | null }
 interface Message { kind: 'info' | 'error'; text: string }
@@ -197,20 +198,13 @@ function Data({ saved }: { saved: Saved }) {
   )
 }
 
-const themes = [['', 'Same as this computer'], ['light', 'Light'], ['dark', 'Dark']] as const
-
 function Appearance() {
-  const [theme, setTheme] = useState(() => localStorage.getItem('clearun-theme') ?? '')
-  useEffect(() => {
-    if (theme) {
-      localStorage.setItem('clearun-theme', theme)
-      document.documentElement.dataset.theme = theme
-    } else {
-      localStorage.removeItem('clearun-theme')
-      delete document.documentElement.dataset.theme
-    }
-  }, [theme])
-  return <Section title="Appearance" about="Saved in this browser."><Select label="Theme" value={theme} options={themes} onChange={setTheme} /></Section>
+  const theme = useTheme()
+  return (
+    <Section title="Appearance" about="Saved in this browser. You can also switch at the bottom of the side bar.">
+      <Select label="Theme" value={theme} options={themes.map(([id, name]) => [id, name] as const)} onChange={(value) => setTheme(value as Theme)} />
+    </Section>
+  )
 }
 
 export function Settings() {

@@ -8,8 +8,7 @@ import { flattenTree, readable } from '../run/layout.ts'
 import { StepDetail } from '../run/StepDetail.tsx'
 import { StepTree } from '../run/StepTree.tsx'
 import { Timeline } from '../run/Timeline.tsx'
-import { Icon } from '../ui/Icon.tsx'
-import { CopyButton, Notice, Status, Tabs, usePageTitle } from '../ui/parts.tsx'
+import { CopyButton, Crumbs, Notice, Status, Tabs, usePageTitle } from '../ui/parts.tsx'
 
 const views = [['tree', 'Tree'], ['timeline', 'Timeline'], ['graph', 'Graph']] as const
 const none: StepNode[] = []
@@ -81,7 +80,7 @@ export function Run({ id, missing }: { id: string; missing: ReactNode }) {
   return (
     <>
       <header className="run-head">
-        <Link to={withQuery('/runs', { agent: run.agent })} className="back"><Icon name="back" size={15} />Runs of {run.agent}</Link>
+        <Crumbs agent={run.agent} />
         <h1>{titleOf(run)}</h1>
         <div className="run-facts">
           <Status value={run.status} />

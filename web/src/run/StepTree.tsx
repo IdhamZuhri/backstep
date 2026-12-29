@@ -99,7 +99,7 @@ function Row({ row: { step, depth }, index, chosen, open, onSelect, onCollapse, 
       className="step-row" style={{ top: index * ROW, height: ROW }} onClick={() => onSelect(step.id)}
     >
       <span className="step-name" style={{ paddingLeft: 4 + Math.min(depth, 12) * 14 }}>
-        <span className="twist" onClick={(event) => { if (parent) { event.stopPropagation(); onCollapse(step.id, open) } }}>{parent && <Icon name={open ? 'down' : 'right'} size={14} />}</span>
+        <span className="twist" onClick={(event) => { if (parent) { event.stopPropagation(); onCollapse(step.id, open) } }}>{parent && <Icon name={open ? 'minus' : 'plus'} size={12} />}</span>
         <Icon name={step.type} size={15} />
         <span className="step-label" title={step.name}>{step.name}</span>
         {(step.status === 'error' || step.note) && <span className={step.status === 'error' ? 'status-error' : 'status-interrupted'}><Icon name="error" size={14} /></span>}

@@ -4,8 +4,7 @@ import { useData, withQuery } from '../api.ts'
 import { between, cost, duration, fullTime, plural } from '../format.ts'
 import { Link, useAddress } from '../router.tsx'
 import { Value } from '../run/StepDetail.tsx'
-import { Icon } from '../ui/Icon.tsx'
-import { Notice, Status, usePageTitle } from '../ui/parts.tsx'
+import { Crumbs, Notice, Status, usePageTitle } from '../ui/parts.tsx'
 
 export function Conversation({ id, missing }: { id: string; missing: ReactNode }) {
   usePageTitle('Conversation')
@@ -20,7 +19,7 @@ export function Conversation({ id, missing }: { id: string; missing: ReactNode }
   return (
     <div className="conversation">
       <header className="run-head">
-        <Link to={withQuery('/runs', { agent: first.agent })} className="back"><Icon name="back" size={15} />Runs of {first.agent}</Link>
+        <Crumbs agent={first.agent} />
         <h1>Conversation</h1>
         <div className="run-facts">
           <span>{plural(data.runs.length, 'turn')}</span><span>{failed} failed</span><span>Started {fullTime(first.start_us)}</span><span className="clip-id" title={id}>{id}</span>

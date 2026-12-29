@@ -10,6 +10,7 @@ import { Settings } from './pages/Settings.tsx'
 import { Link, setQuery, useAddress } from './router.tsx'
 import { Icon } from './ui/Icon.tsx'
 import { Notice, Select, usePageTitle } from './ui/parts.tsx'
+import { ThemeSwitch } from './ui/theme.tsx'
 
 function NotFound() {
   usePageTitle('Page not found')
@@ -67,6 +68,7 @@ export function App() {
             </li>
           ))}
         </ul>
+        <ThemeSwitch />
       </nav>
       <main id="main" tabIndex={-1}>
         {offline && <Notice kind="error">Clearun is not running. Start it with <code>npm start</code>. This page will continue by itself.</Notice>}

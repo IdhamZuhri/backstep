@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { RunRow } from '../../../server/types.ts'
+import { withQuery } from '../api.ts'
+import { Link } from '../router.tsx'
 import { Icon } from './Icon.tsx'
 
 export const statusWords: Record<RunRow['status'], string> = { ok: 'Success', error: 'Failed', running: 'Running', interrupted: 'Interrupted' }
@@ -53,3 +55,10 @@ export function Select({ label, value, onChange, options, hideLabel }: {
 export function usePageTitle(title: string): void {
   useEffect(() => void (document.title = `${title} - Clearun`), [title])
 }
+
+/** Where this page sits, as plain links: Runs / agent. */
+export const Crumbs = ({ agent }: { agent: string }) => (
+  <nav className="crumbs" aria-label="Breadcrumb">
+    <Link to="/runs">Runs</Link><span aria-hidden="true">/</span><Link to={withQuery('/runs', { agent })}>{agent}</Link>
+  </nav>
+)
