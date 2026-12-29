@@ -87,6 +87,13 @@ function messageText(message: Fields): string {
   return lines.join('\n')
 }
 
+/** One line for lists. */
+export function brief(value: unknown): string {
+  const view = readable(value)
+  const text = view.kind === 'text' || view.kind === 'raw' ? view.text : view.kind === 'chat' ? view.messages.findLast((m) => m.role === 'user')?.text : view.kind === 'empty' ? '' : JSON.stringify(value)
+  return (text ?? '').replaceAll(/\s+/g, ' ').slice(0, 200)
+}
+
 /** Chooses the clearest way to show a value. Nothing is lost: the raw view is always available. */
 export function readable(value: unknown): Readable {
   if (value === null || value === undefined || value === '') return { kind: 'empty' }

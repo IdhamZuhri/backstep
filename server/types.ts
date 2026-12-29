@@ -178,6 +178,10 @@ export interface TestSetSummary {
   updated_us: number
 }
 
+export type Target = { kind: 'address'; url: string } | { kind: 'command'; command: string; folder: string }
+
+export type Reply = { output: unknown } | { error: string }
+
 export type ItemVerdict = 'pass' | 'fail' | 'unsure'
 
 export interface ExperimentItem {

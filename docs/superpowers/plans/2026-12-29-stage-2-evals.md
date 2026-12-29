@@ -285,11 +285,11 @@ Tests   [Test sets | Checks | Review]
 - Settings gets **How Clearun reaches your agent** with a Try button, and the judge model with its state.
 - The first visit offers **Load the sample test set**.
 
-- [ ] **Step 1: Write failing tests** for `describeCheck`, one sentence for every kind.
-- [ ] **Step 2: Implement.** Use the ui-ux-pro-max skill for the look. Keep the stage 1 components and colours.
-- [ ] **Step 3: Verify in the browser:** create a check, try it, make a set from a run, edit an example, import and export; keyboard only; narrow window; dark theme; no console messages.
-- [ ] **Step 4:** `npm test`, `npm run check`, `npm run build` - Expected: PASS.
-- [ ] **Step 5: Commit** `feat: screens for test sets and checks`.
+- [x] **Step 1: Write failing tests** for `describeCheck`, one sentence for every kind.
+- [x] **Step 2: Implement.** Use the ui-ux-pro-max skill for the look. Keep the stage 1 components and colours.
+- [x] **Step 3: Verify in the browser:** create a check, try it, make a set from a run, edit an example, import and export; keyboard only; narrow window; dark theme; no console messages.
+- [x] **Step 4:** `npm test`, `npm run check`, `npm run build` - Expected: PASS.
+- [x] **Step 5: Commit** `feat: screens for test sets and checks`.
 
 ### Task 11: Experiment, run and review screens
 
@@ -307,10 +307,10 @@ v1.0 -> v1.1    Worse: 7 examples got worse and none improved
 - Review shows one run at a time. Keys: `1` good, `2` bad, `N` note, `J` and `K` next and previous. The keys are written on the buttons and do nothing while typing.
 - Checks shows judge accuracy as "agreed with you 18 of 21 times", or "Rate 20 results to see this".
 
-- [ ] **Step 1: Implement.** The numbers come from Task 8; the page does no scoring of its own.
-- [ ] **Step 2: Verify in the browser** with the sample: 1.0 against each fault, a stopped experiment, Ollama off and on, Malay text, keyboard review, narrow window, dark theme, no console messages.
-- [ ] **Step 3:** `npm test`, `npm run check`, `npm run build` - Expected: PASS.
-- [ ] **Step 4: Commit** `feat: experiment, checks and review screens`.
+- [x] **Step 1: Implement.** The numbers come from Task 8; the page does no scoring of its own.
+- [x] **Step 2: Verify in the browser** with the sample: 1.0 against each fault, a stopped experiment, Ollama off and on, Malay text, keyboard review, narrow window, dark theme, no console messages.
+- [x] **Step 3:** `npm test`, `npm run check`, `npm run build` - Expected: PASS.
+- [x] **Step 4: Commit** `feat: experiment, checks and review screens`.
 
 ### Task 12: Prove it and document it
 

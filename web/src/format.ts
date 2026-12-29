@@ -34,6 +34,9 @@ export const percent = (part: number, whole: number) => {
   return `${part < whole && value > 99 ? 99 : part > 0 && value < 1 ? 1 : Math.round(value)}%`
 }
 
+/** A score from 0 to 1. Only a perfect score is shown as 100%. */
+export const rate = (value: number | null) => (value === null ? UNKNOWN : percent(value, 1))
+
 export const fullTime = (us: number) => dateTime.format(us / 1000)
 export const shortTime = (us: number) => dayTime.format(us / 1000)
 

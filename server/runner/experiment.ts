@@ -10,8 +10,8 @@ import { getTarget, getTestSet, listChecks, saveResults } from '../store/evals.t
 import { transaction } from '../store/db.ts'
 import { getRun } from '../store/read.ts'
 import { saveBatch } from '../store/write.ts'
-import type { Example, ItemVerdict } from '../types.ts'
-import { callAgent, type Reply, type Target } from './target.ts'
+import type { Example, ItemVerdict, Reply, Target } from '../types.ts'
+import { callAgent } from './target.ts'
 
 export interface RunnerDeps {
   db: DatabaseSync

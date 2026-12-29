@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { AgentInfo, RunSummary } from '../../../server/types.ts'
 import { change, download, get, useData, withQuery, type ApiError } from '../api.ts'
+import { AddToSet, CheckRuns } from '../evals/shared.tsx'
 import { ago, between, cost, count, duration, fullTime, plural } from '../format.ts'
 import { go, Link, setQuery, useAddress } from '../router.tsx'
 import { Connect } from '../ui/Connect.tsx'
@@ -10,7 +11,8 @@ import { DEFAULT_RANGE, ranges, rangeStart } from '../ui/range.ts'
 
 interface Page { runs: RunSummary[]; next: string | null }
 
-const filterNames = ['q', 'status', 'version', 'tag', 'conversation', 'min_s', 'min_cost'] as const
+const filterNames = ['q', 'status', 'source', 'checks', 'version', 'tag', 'conversation', 'min_s', 'min_cost'] as const
+const sources = [['live', 'Real use'], ['test', 'Tests'], ['all', 'Real use and tests']] as const
 const sorts = [['newest', 'Newest first'], ['slowest', 'Slowest first'], ['costliest', 'Most expensive first']] as const
 
 /** A text box that updates the address shortly after typing stops. */
@@ -48,6 +50,7 @@ export function Runs({ agents }: { agents: AgentInfo[] | undefined }) {
   const path = (cursor?: string) => withQuery('/api/runs', {
     agent: value('agent'), q: value('q'), status: value('status'), version: value('version'), tag: value('tag'), conversation: value('conversation'),
     min_ms: value('min_s') && Number(value('min_s')) * 1000, min_cost: value('min_cost'), sort, cursor, from_us: rangeStart(range),
+    source: value('source') === 'all' ? undefined : value('source') ?? 'live', failed_check: value('checks') && 'any',
   })
   const first = useData<Page>(key, () => path())
 
@@ -57,6 +60,7 @@ export function Runs({ agents }: { agents: AgentInfo[] | undefined }) {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const [problem, setProblem] = useState('')
   const [confirming, setConfirming] = useState(false)
+  const [panel, setPanel] = useState<'check' | 'add' | null>(null)
 
   const showLatest = () => {
     if (!first.data || first.stale) return
@@ -81,6 +85,7 @@ export function Runs({ agents }: { agents: AgentInfo[] | undefined }) {
   useEffect(() => {
     setSelected(new Set())
     setConfirming(false)
+    setPanel(null)
     setProblem('')
   }, [key])
 
@@ -136,9 +141,11 @@ export function Runs({ agents }: { agents: AgentInfo[] | undefined }) {
             <FilterBox name="q" label="Search runs" type="search" placeholder="Search questions, answers, errors and all step text" />
             <Select label="Result" hideLabel value={value('status') ?? ''} onChange={(v) => setQuery({ status: v })}
               options={[['', 'Any result'], ...Object.entries(statusWords)]} />
+            <Select label="Checks" hideLabel value={value('checks') ?? ''} onChange={(v) => setQuery({ checks: v })} options={[['', 'Any checks'], ['failed', 'Failed a check']]} />
+            <Select label="Kind of run" hideLabel value={value('source') ?? 'live'} options={sources} onChange={(v) => setQuery({ source: v === 'live' ? undefined : v })} />
             <Select label="Order" hideLabel value={sort} options={sorts} onChange={(v) => setQuery({ sort: v === 'newest' ? undefined : v })} />
           </div>
-          <details className="more-filters" open={active.some((name) => name !== 'q' && name !== 'status') || undefined}>
+          <details className="more-filters" open={active.some((name) => !['q', 'status', 'source', 'checks'].includes(name)) || undefined}>
             <summary>More filters</summary>
             <div className="toolbar">
               <FilterBox name="version" label="Version" />
@@ -162,11 +169,15 @@ export function Runs({ agents }: { agents: AgentInfo[] | undefined }) {
                   <b>{selected.size} selected</b>
                   <button type="button" className="button primary" disabled={selected.size !== 2} onClick={compare}>Compare</button>
                   {selected.size !== 2 && <span className="muted">Select two runs to compare them</span>}
+                  <button type="button" className="button" aria-expanded={panel === 'check'} onClick={() => setPanel(panel === 'check' ? null : 'check')}>Check these runs</button>
+                  <button type="button" className="button" aria-expanded={panel === 'add'} onClick={() => setPanel(panel === 'add' ? null : 'add')}>Add to test set</button>
                   <button type="button" className="button" onClick={saveFile}>Export</button>
                   <button type="button" className="button" onClick={() => setConfirming(true)}>Delete</button>
                   <button type="button" className="button plain" onClick={() => setSelected(new Set())}>Clear selection</button>
                 </>
               )}
+              {panel === 'check' && <CheckRuns runIds={[...selected]} />}
+              {panel === 'add' && <AddToSet runIds={[...selected]} agent={shown.rows.find((run) => selected.has(run.id))?.agent ?? ''} />}
             </div>
           )}
           {waiting > 0 && <button type="button" className="button primary new-runs" onClick={() => { window.scrollTo(0, 0); showLatest() }}>Show {plural(waiting, 'new run')}</button>}
@@ -174,7 +185,7 @@ export function Runs({ agents }: { agents: AgentInfo[] | undefined }) {
           {ready && shown.rows.length === 0 ? (
             <div className="card empty">
               <h2>No runs match</h2>
-              <p>{active.length ? 'Try fewer filters or a longer period.' : 'Choose a longer period above, or start your agent.'}</p>
+              <p>{active.length ? 'Try fewer filters or a longer period.' : 'Choose a longer period above, or start your agent. Runs from tests are hidden: choose Tests above to see them.'}</p>
               {active.length > 0 && <button type="button" className="button" onClick={clear}>Clear filters</button>}
             </div>
           ) : (
@@ -193,7 +204,7 @@ export function Runs({ agents }: { agents: AgentInfo[] | undefined }) {
                       <td><Status value={run.status} /></td>
                       <td className="main-cell">
                         <Link to={`/runs/${encodeURIComponent(run.id)}`}>{run.preview || run.name}</Link>
-                        <span className={run.error ? 'status-error' : 'muted'}>{run.error ?? run.name}{run.tags.map((tag) => <i key={tag} className="tag">{tag}</i>)}</span>
+                        <span className={run.error ? 'status-error' : 'muted'}>{run.error ?? run.name}{run.tags.map((tag) => <i key={tag} className="tag">{tag}</i>)}{run.failed_checks > 0 && <i className="tag tag-failed">{plural(run.failed_checks, 'check')} failed</i>}</span>
                       </td>
                       <td className="short-cell">
                         {allAgents && <span title={run.agent}>{run.agent}</span>}

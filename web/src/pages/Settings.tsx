@@ -1,39 +1,15 @@
-import { useState, type ReactNode } from 'react'
-import type { Price } from '../../../server/types.ts'
-import { change, get, useData, type ApiError } from '../api.ts'
+import { useState } from 'react'
+import type { AgentInfo, Price } from '../../../server/types.ts'
+import { change, get, useData } from '../api.ts'
+import { aiProblem, TargetForm, useAi } from '../evals/shared.tsx'
 import { count, plural } from '../format.ts'
 import { Link } from '../router.tsx'
 import { Connect } from '../ui/Connect.tsx'
+import { FileButton, Section, TextField, useAction } from '../ui/form.tsx'
 import { Code, CopyButton, Notice, Select, usePageTitle } from '../ui/parts.tsx'
 import { setTheme, themes, useTheme, type Theme } from '../ui/theme.tsx'
 
-interface Saved { url: string; key: string; version: string; data_dir: string | null; prices: Price[]; keep_days: number | null }
-interface Message { kind: 'info' | 'error'; text: string }
-
-/** Runs one action at a time and says how it went, next to the button that started it. */
-function useAction() {
-  const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState<Message | null>(null)
-  const run = async (work: () => Promise<string>) => {
-    setBusy(true)
-    setMessage(null)
-    try {
-      setMessage({ kind: 'info', text: await work() })
-      return true
-    } catch (error) {
-      setMessage({ kind: 'error', text: (error as ApiError).message })
-      return false
-    } finally {
-      setBusy(false)
-    }
-  }
-  const result = <div aria-live="polite">{message && <Notice kind={message.kind}>{message.text}</Notice>}</div>
-  return { busy, run, result, clear: () => setMessage(null) }
-}
-
-const Section = ({ title, about, children }: { title: string; about: string; children: ReactNode }) => (
-  <section className="card setting"><h2>{title}</h2><p className="muted">{about}</p>{children}</section>
-)
+interface Saved { url: string; key: string; version: string; data_dir: string | null; prices: Price[]; keep_days: number | null; judge_model: string }
 
 function Connection({ saved, reload }: { saved: Saved; reload: () => void }) {
   const [shown, setShown] = useState(false)
@@ -183,17 +159,47 @@ function Data({ saved }: { saved: Saved }) {
     <Section title="Your data" about={`Everything stays on this computer${saved.data_dir ? `, in ${saved.data_dir}` : ''}.`}>
       <div className="row">
         <button type="button" className="button" disabled={busy} onClick={backup}>Back up everything</button>
-        <label className="button file">Import runs
-          <input type="file" accept=".json,application/json" disabled={busy} onChange={(event) => {
-            const file = event.target.files?.[0]
-            event.target.value = ''
-            if (file) void load(file)
-          }} />
-        </label>
+        <FileButton label="Import runs" disabled={busy} onFile={load} />
       </div>
       {result}
       {path && <Code text={path} />}
       <p className="muted">To export, select runs on the <Link to="/runs">Runs page</Link>. To restore a backup, stop Clearun and replace clearun.db in the data folder with the backup file. Delete clearun.db-wal and clearun.db-shm if they are there.</p>
+    </Section>
+  )
+}
+
+function Reaching({ agents }: { agents: AgentInfo[] }) {
+  const [typed, setTyped] = useState(agents[0]?.agent ?? '')
+  const [agent, setAgent] = useState(typed)
+  return (
+    <Section title="How Clearun reaches your agent" about="Needed to run tests. Clearun asks your agent each question and looks at the answer.">
+      <form className="form" onSubmit={(event) => { event.preventDefault(); setAgent(typed.trim()) }}>
+        <TextField label="Agent" value={typed} onChange={(name) => { setTyped(name); if (agents.some((a) => a.agent === name)) setAgent(name) }} suggestions={agents.map((a) => a.agent)} onBlur={() => setAgent(typed.trim())} hint="The name your agent uses in its runs" />
+      </form>
+      {agent && <TargetForm agent={agent} />}
+    </Section>
+  )
+}
+
+function Judge({ saved, reload }: { saved: Saved; reload: () => void }) {
+  const [model, setModel] = useState(saved.judge_model)
+  const ai = useAi()
+  const problem = aiProblem(ai.data)
+  const { busy, run, result } = useAction()
+  const save = () => run(async () => {
+    await change('PUT', '/api/settings', { judge_model: model.trim() })
+    reload()
+    ai.reload()
+    return 'Saved. Rate some results again, because another model judges differently.'
+  })
+  return (
+    <Section title="AI judge" about="A model in Ollama on this computer. It judges meaning, facts and tone. Nothing is sent to the internet.">
+      <form className="form" onSubmit={(event) => { event.preventDefault(); void save() }}>
+        <TextField label="Model" value={model} onChange={setModel} required />
+        <p role="status" className={problem ? 'verdict-unstable' : 'muted'}>{!ai.data ? '' : problem ?? `Ready. ${ai.data.loaded ? 'The model is loaded.' : 'The first answer takes longer, because the model has to load.'}`}</p>
+        <div className="row"><button type="submit" className="button" disabled={busy || model.trim() === saved.judge_model}>Save</button></div>
+      </form>
+      {result}
     </Section>
   )
 }
@@ -207,7 +213,7 @@ function Appearance() {
   )
 }
 
-export function Settings() {
+export function Settings({ agents }: { agents: AgentInfo[] | undefined }) {
   usePageTitle('Settings')
   const { data, error, reload } = useData<Saved>('settings', () => '/api/settings', 0)
   return (
@@ -217,6 +223,8 @@ export function Settings() {
       {data && (
         <>
           <Connection saved={data} reload={reload} />
+          {agents && <Reaching agents={agents} />}
+          <Judge saved={data} reload={reload} />
           <Prices saved={data} reload={reload} />
           <Cleanup saved={data} reload={reload} />
           <Data saved={data} />

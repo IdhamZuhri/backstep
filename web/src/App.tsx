@@ -1,12 +1,17 @@
 import { useEffect } from 'react'
 import type { AgentInfo } from '../../server/types.ts'
 import { useData, useOffline, withQuery } from './api.ts'
+import { Checks } from './pages/Checks.tsx'
 import { Compare } from './pages/Compare.tsx'
 import { Conversation } from './pages/Conversation.tsx'
+import { Experiment } from './pages/Experiment.tsx'
 import { Overview } from './pages/Overview.tsx'
+import { Review } from './pages/Review.tsx'
 import { Run } from './pages/Run.tsx'
 import { Runs } from './pages/Runs.tsx'
 import { Settings } from './pages/Settings.tsx'
+import { Tests } from './pages/Tests.tsx'
+import { TestSet } from './pages/TestSet.tsx'
 import { Link, setQuery, useAddress } from './router.tsx'
 import { Icon } from './ui/Icon.tsx'
 import { Notice, Select, usePageTitle } from './ui/parts.tsx'
@@ -14,7 +19,7 @@ import { ThemeSwitch } from './ui/theme.tsx'
 
 function NotFound() {
   usePageTitle('Page not found')
-  return <div className="card empty"><h1>Page not found</h1><p>The address may be wrong, or the run was deleted.</p><Link className="button" to="/runs">See all runs</Link></div>
+  return <div className="card empty"><h1>Page not found</h1><p>The address may be wrong, or what it showed was deleted.</p><Link className="button" to="/runs">See all runs</Link></div>
 }
 
 function decode(part: string): string {
@@ -31,12 +36,17 @@ function Page({ path, agents }: { path: string; agents: AgentInfo[] | undefined 
   const [, section, id, ...rest] = path.split('/').map(decode)
   if (section === 'runs' && id && !rest.length) return <Run key={id} id={id} missing={<NotFound />} />
   if (section === 'conversations' && id && !rest.length) return <Conversation key={id} id={id} missing={<NotFound />} />
-  if (path === '/settings') return <Settings />
+  if (path === '/tests') return <Tests agents={agents} />
+  if (path === '/tests/checks') return <Checks />
+  if (path === '/tests/review') return <Review />
+  if (section === 'tests' && id === 'sets' && rest.length === 1) return <TestSet key={rest[0]} id={rest[0]!} agents={agents} missing={<NotFound />} />
+  if (section === 'experiments' && id && !rest.length) return <Experiment key={id} id={id} missing={<NotFound />} />
+  if (path === '/settings') return <Settings agents={agents} />
   if (path === '/compare') return <Compare missing={<NotFound />} />
   return <NotFound />
 }
 
-const menu = [['/', 'Overview', 'overview'], ['/runs', 'Runs', 'runs'], ['/settings', 'Settings', 'settings']] as const
+const menu = [['/', 'Overview', 'overview'], ['/runs', 'Runs', 'runs'], ['/tests', 'Tests', 'tests'], ['/settings', 'Settings', 'settings']] as const
 
 export function App() {
   const { path, query } = useAddress()
@@ -64,7 +74,7 @@ export function App() {
         <ul>
           {menu.map(([to, name, icon]) => (
             <li key={to}>
-              <Link to={withQuery(to, listPage && to !== '/settings' ? keep : {})} aria-current={(to === '/' ? path === '/' : path.startsWith(to) || (to === '/runs' && /^\/(compare|conversations)/.test(path))) ? 'page' : undefined}><Icon name={icon} size={18} />{name}</Link>
+              <Link to={withQuery(to, listPage && (to === '/' || to === '/runs') ? keep : {})} aria-current={(to === '/' ? path === '/' : path.startsWith(to) || (to === '/runs' && /^\/(compare|conversations)/.test(path)) || (to === '/tests' && path.startsWith('/experiments'))) ? 'page' : undefined}><Icon name={icon} size={18} />{name}</Link>
             </li>
           ))}
         </ul>

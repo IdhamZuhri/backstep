@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import type { RunRow, StepNode } from '../../../server/types.ts'
+import type { Rating, ResultRow, RunRow, StepNode } from '../../../server/types.ts'
 import { useData, withQuery } from '../api.ts'
+import { ChecksPanel } from '../evals/ChecksPanel.tsx'
+import { RatingForm } from '../evals/Rating.tsx'
 import { between, cost, count, duration, fullTime } from '../format.ts'
 import { Link, setQuery, useAddress } from '../router.tsx'
 import { Graph } from '../run/Graph.tsx'
-import { flattenTree, readable } from '../run/layout.ts'
+import { brief, flattenTree } from '../run/layout.ts'
 import { StepDetail } from '../run/StepDetail.tsx'
 import { StepTree } from '../run/StepTree.tsx'
 import { Timeline } from '../run/Timeline.tsx'
@@ -17,11 +19,7 @@ const Fact = ({ name, children }: { name: string; children: ReactNode }) => <div
 const tokens = (row: { tokens_in: number | null; tokens_out: number | null }) =>
   row.tokens_in === null && row.tokens_out === null ? '-' : `${count(row.tokens_in)} in, ${count(row.tokens_out)} out`
 
-export function titleOf(run: RunRow): string {
-  const view = readable(run.input)
-  const text = view.kind === 'text' ? view.text : view.kind === 'chat' ? view.messages.findLast((m) => m.role === 'user')?.text : undefined
-  return (text ?? run.name).slice(0, 200)
-}
+export const titleOf = (run: RunRow): string => brief(run.input) || run.name
 
 /** The step that failed first, not the ones above it that failed because of it. */
 function firstError(steps: StepNode[]): StepNode | undefined {
@@ -31,11 +29,11 @@ function firstError(steps: StepNode[]): StepNode | undefined {
 export function Run({ id, missing }: { id: string; missing: ReactNode }) {
   const { query } = useAddress()
   const [every, setEvery] = useState(3000)
-  const { data, error } = useData<{ run: RunRow; tree: StepNode[] }>(id, () => `/api/runs/${encodeURIComponent(id)}`, every)
+  const { data, error, reload } = useData<{ run: RunRow; tree: StepNode[]; results: ResultRow[]; rating: Rating | null }>(id, () => `/api/runs/${encodeURIComponent(id)}`, every)
   const run = data?.run
   const tree = data?.tree ?? none
   usePageTitle(run ? titleOf(run) : 'Run')
-  useEffect(() => setEvery(run && run.status !== 'running' ? 15_000 : 2000), [run?.status])
+  useEffect(() => setEvery(run && run.status !== 'running' ? 5000 : 2000), [run?.status])
 
   const steps = useMemo(() => flattenTree(tree, new Set()).map((row) => row.step), [tree])
   const problem = useMemo(() => firstError(steps), [steps])
@@ -133,6 +131,10 @@ export function Run({ id, missing }: { id: string; missing: ReactNode }) {
             <a className="button small" href={withQuery('/api/export', { ids: run.id })} download>Export</a>
           </div>
         </aside>
+      </div>
+      <div className="two-columns after-run">
+        <ChecksPanel run={run} results={data.results} reload={reload} />
+        <RatingForm runId={run.id} rating={data.rating} onSaved={reload} />
       </div>
     </>
   )

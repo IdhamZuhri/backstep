@@ -2,8 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { statSync } from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
-
-export type Target = { kind: 'address'; url: string } | { kind: 'command'; command: string; folder: string }
+import type { Reply, Target } from '../types.ts'
 
 export interface AgentCall {
   input: unknown
@@ -20,8 +19,6 @@ export interface CallOptions {
   clearunUrl: string
   signal: AbortSignal
 }
-
-export type Reply = { output: unknown } | { error: string }
 
 const MAX_OUTPUT = 1_000_000
 const TOO_LARGE = 'The answer is larger than 1 MB.'
