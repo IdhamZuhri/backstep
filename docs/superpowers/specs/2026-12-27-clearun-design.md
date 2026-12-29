@@ -85,7 +85,7 @@ Step: type (model | tool | search | agent | other), name, input, output, error, 
 Check > Check version         Result (check, run or step, verdict, score, reason, judged by)
 Test set > Example (input, expected, tags)
 Experiment > Experiment item (example, repeat number, run, results)
-Prompt > Prompt version (text, variables, label: draft | live)
+Prompt > Prompt version (number, text, note)    Prompt has one live version and a history of what was live
 Attack > Attack result        Problem (group of failures) > Suggested fix
 Alert rule > Alert            Rating (thumbs, note, corrected answer)
 ```
@@ -109,10 +109,11 @@ Alert rule > Alert            Rating (thumbs, note, corrected answer)
 - Command-line run that fails with an error code, so a test set can block a bad change.
 
 ### Prompts
-- Versions with differences highlighted, notes, `draft` and `live` labels, one-click undo.
+- Versions that never change once saved, with differences highlighted, notes, one live version, and one-click undo. Every newer version is a draft.
 - Playground: variables, model settings, and side-by-side comparison using local models.
-- The agent can fetch the live prompt; the kit keeps the last copy if the Clearun is off.
-- Each run records its prompt version, so results can be compared by prompt.
+- The agent asks for the live prompt with `prompt(name, default, variables)`. The kit keeps the last copy, so the agent keeps answering if Clearun is off.
+- Each run records the prompt versions it really used, such as `support@3`, so results can be compared by prompt.
+- A test can use a draft while the live version stays as it is.
 
 ### Security
 - **Attack tests:** about 60 self-written attacks in 8 groups: direct prompt injection, hidden instructions in documents or tool results, system prompt leaks, private data leaks, unsafe tool use, safety-rule bypass, encoded or multi-turn tricks, and runaway loops or cost.
@@ -148,8 +149,10 @@ def answer(question):
 ```
 If the Clearun is closed, the agent keeps working and the kit drops the data quietly after a short wait.
 
+**Use a prompt from Clearun:** `prompt("support", default="...", variables={"shop": "Kedai Ali"})` inside the traced function returns the live text with `{{shop}}` filled in. `prompt_version` in a test asks for one version only; the kit then never falls back to another text.
+
 **Let the Clearun test the agent**, in one of two ways:
-- **Web address:** it sends `{ "input": ..., "run_id": ..., "prompt_version": ... }` and reads `{ "output": ... }`.
+- **Web address:** it sends `{ "input": ..., "run_id": ..., "prompt_version": "support@3" }` and reads `{ "output": ... }`.
 - **Command:** it starts a command on this PC with the same JSON as input and output.
 
 Test and attack runs carry a `mode` value so the agent can use fake tools instead of sending real emails or deleting real data. The app warns before an attack test and lists the tools the agent has used before.

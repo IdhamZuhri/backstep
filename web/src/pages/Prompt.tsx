@@ -87,7 +87,7 @@ export function Prompt({ name, missing }: { name: string; missing: ReactNode }) 
   const shown = byNumber(chosen) ?? data.versions[0]!
   const live = byNumber(data.live)
   const tab = tabs.find(([id]) => id === query.get('tab'))?.[0] ?? 'text'
-  const from = byNumber(Number(query.get('from'))) ?? (live && live !== shown ? live : byNumber(shown.version - 1))
+  const from = byNumber(Number(query.get('from'))) ?? (live && live !== shown ? live : byNumber(shown.version - 1) ?? data.versions.find((v) => v !== shown))
   const before = data.history[1]
   const isLive = shown.version === data.live
   const ref = `${name}@${shown.version}`

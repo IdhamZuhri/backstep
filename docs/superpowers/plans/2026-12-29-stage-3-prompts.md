@@ -283,14 +283,14 @@ The sample uses two prompts, both with their present text as the default, so it 
 - `shop-support`: the instructions for the real model (`--ollama`)
 - `shop-support-reply`: the shape of the reply without a model, default `{{answer}}`. Its sample version 2 adds a friendly last line; version 3 leaves out `{{answer}}` by mistake.
 
-- [ ] **Step 1: Write failing tests** for both languages of the agent: with nothing stored the answers are as before; making version 2 live changes the next answer without editing the file; undo brings the old answer back; testing version 3 against version 1 is "worse" while version 1 stays live.
-- [ ] **Step 2: Run them.** Expected: FAIL.
-- [ ] **Step 3: Implement** the sample and the button "Load the sample prompts".
-- [ ] **Step 4: Scale test:** 200 versions of one prompt and 100,000 runs with prompt versions; the prompt page data and the filtered run list each load in under 1 second, `/api/agent/prompt` in under 20 ms.
-- [ ] **Step 5: Real model:** two versions of `shop-support` through the agent with `--ollama`, one asking for Malay; write down what happened, also if the model does not obey.
-- [ ] **Step 6: Fresh copy** in a folder with a space, following only the README, with Ollama off.
-- [ ] **Step 7: README** section "Change prompts without editing code" and the stage table; search the changes for private data and keys.
-- [ ] **Step 8: Commit** `docs: complete stage 3`.
+- [x] **Step 1: Write failing tests** for both languages of the agent: with nothing stored the answers are as before; making version 2 live changes the next answer without editing the file; undo brings the old answer back; testing version 3 against version 1 is "worse" while version 1 stays live.
+- [x] **Step 2: Run them.** Expected: FAIL.
+- [x] **Step 3: Implement** the sample and the button "Load the sample prompts".
+- [x] **Step 4: Scale test:** 200 versions of one prompt and 100,000 runs with prompt versions; the prompt page data and the filtered run list each load in under 1 second, `/api/agent/prompt` in under 20 ms.
+- [x] **Step 5: Real model:** two versions of `shop-support` through the agent with `--ollama`, one asking for Malay; write down what happened, also if the model does not obey.
+- [x] **Step 6: Fresh copy** in a folder with a space, following only the README, with Ollama off.
+- [x] **Step 7: README** section "Change prompts without editing code" and the stage table; search the changes for private data and keys.
+- [x] **Step 8: Commit** `docs: complete stage 3`.
 
 ## Finished when
 
@@ -300,6 +300,12 @@ The sample uses two prompts, both with their present text as the default, so it 
 4. With Clearun closed, the agent keeps answering with its last prompt.
 5. Every run, and every test result, names the prompt versions it really used.
 6. Two versions can be compared side by side with a local model, in English and Malay.
+
+## What the proof showed (2026-12-29)
+
+- Real model (`qwen3.5:4b`) through the sample agent, one English and one Malay question for each version: version 1 answered in the language of the question, version 2 ("always answer in Malay") answered both in Malay. Four answers are a try, not a measurement.
+- 200 versions and 100,000 runs: prompt page 119 ms, filtered runs 4 ms, `/api/agent/prompt` 1 ms.
+- A fresh copy in a folder with a space works with Ollama off, and the agent keeps answering after Clearun is closed.
 
 ## Not in this stage
 
