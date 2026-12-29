@@ -27,6 +27,8 @@ npm start
 
 Open http://127.0.0.1:4747. After this, `npm start` is all you need, and it works without the internet.
 
+**On Windows** you can double-click `Start Clearun.cmd` instead. It prepares everything, starts Clearun and opens your browser. For a desktop icon, right-click the file and choose **Send to > Desktop (create shortcut)**.
+
 ## Try the sample agent
 
 The first page shows the exact commands with your key filled in: choose **Sample agent**, copy, and run them in a second terminal in the Clearun folder. It uses fake shop data and needs no AI model.
