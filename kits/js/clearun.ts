@@ -12,15 +12,21 @@
  * It answers test questions, both when Clearun starts your program and when it stays running. Use mode() to avoid real
  * actions, such as sending emails, during a test.
  *
+ * To change what your agent is told without editing its code, write the prompt in Clearun and use it here:
+ *   const text = await prompt('support', { default: 'You help customers of {{shop}}.', variables: { shop: 'Kedai Ali' } })
+ * Call it inside your traced function, each time you need the text, so the run shows which version it used.
+ *
  * Set CLEARUN_KEY (and CLEARUN_URL if you changed the port) before starting your agent.
  * If Clearun is closed, your agent works as normal.
  * If your agent crashes or calls process.exit(), the last steps are still sent.
  */
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { spawnSync } from 'node:child_process'
-import { randomUUID, timingSafeEqual } from 'node:crypto'
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { basename } from 'node:path'
+import { homedir } from 'node:os'
+import { basename, join } from 'node:path'
 
 export type StepType = 'agent' | 'model' | 'tool' | 'search' | 'other'
 
@@ -65,21 +71,26 @@ interface Working {
 }
 const active = new AsyncLocalStorage<Working>()
 
+/** For each run that is working: adds a prompt version to it. */
+const usePrompt = new Map<string, (ref: string) => void>()
+
 export type Mode = 'live' | 'test' | 'attack'
 export interface CallOptions {
   runId?: string | undefined
   mode?: Mode | undefined
   version?: string | undefined
+  /** The prompt version to test, such as support@3. */
+  promptVersion?: string | undefined
 }
 const readMode = (value: unknown, other: Mode): Mode => (value === 'live' || value === 'test' || value === 'attack' ? value : other)
 /** The test that Clearun asked for. */
-const calls = new AsyncLocalStorage<{ id: string | undefined; mode: Mode; version: string | undefined }>()
+const calls = new AsyncLocalStorage<{ id: string | undefined; mode: Mode; version: string | undefined; prompt: string | undefined }>()
 /** A program that Clearun starts for one question is told about it in its environment. */
-const programCall = { id: process.env.CLEARUN_RUN_ID || undefined, mode: readMode(process.env.CLEARUN_MODE, 'live'), version: process.env.CLEARUN_VERSION || undefined }
+const programCall = { id: process.env.CLEARUN_RUN_ID || undefined, mode: readMode(process.env.CLEARUN_MODE, 'live'), version: process.env.CLEARUN_VERSION || undefined, prompt: process.env.CLEARUN_PROMPT || undefined }
 
 /** Gives the next traced run inside `fn` this id, so Clearun can find it. */
 export function runAs<R>(options: CallOptions, fn: () => R): R {
-  return calls.run({ id: text(options.runId), mode: readMode(options.mode, 'test'), version: text(options.version) }, fn)
+  return calls.run({ id: text(options.runId), mode: readMode(options.mode, 'test'), version: text(options.version), prompt: text(options.promptVersion) }, fn)
 }
 
 /** Why the agent is running. */
@@ -88,6 +99,7 @@ export const mode = (): Mode => (calls.getStore() ?? programCall).mode
 export function configure(options: Settings): void {
   Object.assign(settings, options)
   retryAt = 0
+  prompts = noPrompts()
 }
 
 export function trace<A extends unknown[], R>(options: TraceOptions, fn: (...args: A) => Promise<R>): (...args: A) => Promise<R> {
@@ -106,7 +118,16 @@ export function trace<A extends unknown[], R>(options: TraceOptions, fn: (...arg
     }
     add('runs', run)
     void send()
-    return record(name, { type: 'agent', input }, work, run.id, (end) => add('runs', { ...run, ...end }))
+    const used = new Set<string>()
+    const list = () => (used.size ? { prompt_version: [...used].sort().join(', ').slice(0, 2000) } : {})
+    // Clearun hears about a version at once, so it is known even if the agent is stopped.
+    usePrompt.set(run.id, (ref) => {
+      if (used.size < used.add(ref).size) add('runs', { ...run, ...list() })
+    })
+    return record(name, { type: 'agent', input }, work, run.id, (end) => {
+      usePrompt.delete(run.id)
+      add('runs', { ...run, ...list(), ...end })
+    })
   }
 }
 
@@ -335,10 +356,8 @@ async function sendAll(): Promise<boolean> {
   return true
 }
 
-const target = () => ({
-  url: `${String(settings.url ?? process.env.CLEARUN_URL ?? 'http://127.0.0.1:4747').replace(/\/+$/, '')}/api/ingest`,
-  key: settings.key ?? process.env.CLEARUN_KEY,
-})
+const address = () => String(settings.url ?? process.env.CLEARUN_URL ?? 'http://127.0.0.1:4747').replace(/\/+$/, '')
+const target = () => ({ url: `${address()}/api/ingest`, key: settings.key ?? process.env.CLEARUN_KEY })
 
 function toBody(batch: Item[]): string {
   const list = (name: Item['list']) => batch.filter((item) => item.list === name).map((item) => item.json).join(',')
@@ -380,6 +399,172 @@ export async function flush(timeoutMs = 2000): Promise<void> {
   clearTimeout(stop)
 }
 
+// --- Prompts ---
+
+export interface PromptOptions {
+  /** Used when Clearun has no live version, or is closed before any text arrived. */
+  default?: string
+  /** The value for each {{variable}}. */
+  variables?: Record<string, unknown>
+}
+
+interface Found {
+  version: number | null
+  text: string
+}
+
+const FRESH_MS = 5000 // before asking again for the live version
+const PAUSE_MS = 30_000 // before trying again after a problem, because each try can cost a second
+const VARIABLE = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g
+
+/** `askedAt` also has prompts that are not live. `asking` lets many calls share one request. */
+const noPrompts = () => ({
+  known: new Map<string, Found>(), askedAt: new Map<string, number>(), versions: new Map<string, Promise<Found>>(), asking: new Map<string, Promise<void>>(), pauseUntil: 0,
+})
+let prompts = noPrompts()
+const promptWarnings = new Set<string>()
+
+function warnPrompt(message: string): void {
+  if (promptWarnings.has(message)) return
+  promptWarnings.add(message)
+  console.warn(`Clearun: ${message}`)
+}
+
+/**
+ * The live text of a prompt in Clearun, with each {{variable}} filled in.
+ * If Clearun is closed you get the last text that arrived, or else `default`. It waits at most a second.
+ * During a test of one version, a problem is thrown instead, because another text would give a false result.
+ */
+export async function prompt(name: string, options: PromptOptions = {}): Promise<string> {
+  if (typeof name !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(name)) {
+    throw new TypeError('A prompt name has 1 to 64 small letters, numbers, - and _, and starts with a letter or number.')
+  }
+  const [asked, number = ''] = ((calls.getStore() ?? programCall).prompt ?? '').split('@')
+  const { version, text: found } = asked === name ? await exactPrompt(name, number) : await livePrompt(name, options.default)
+  const runId = active.getStore()?.base.run_id
+  if (version !== null && runId) usePrompt.get(runId)?.(`${name}@${version}`)
+
+  const values = new Map(Object.entries(options.variables ?? {}).filter(([, value]) => value !== undefined && value !== null))
+  const missing = new Set<string>()
+  const filled = found.replace(VARIABLE, (whole, key: string) => {
+    if (!values.has(key)) missing.add(key)
+    const value = values.get(key)
+    return !values.has(key) ? whole : typeof value === 'object' ? JSON.stringify(value) : String(value)
+  })
+  if (missing.size) warnPrompt(`the prompt ${name} has no value for ${[...missing].join(', ')}.`)
+  return filled
+}
+
+class NotThere extends Error {}
+
+function checkPrompt(data: unknown, name: string): Found {
+  const { name: given, version, text } = (data ?? {}) as Record<string, unknown>
+  if (given !== name || !Number.isInteger(version) || typeof text !== 'string' || !text) throw new Error('not a prompt')
+  return { version: version as number, text }
+}
+
+/** NotThere means that Clearun answered, but has no such text. */
+async function fetchPrompt(name: string, waitMs: number, version?: string): Promise<Found> {
+  const { key } = target()
+  if (!key) throw new Error('CLEARUN_KEY is not set')
+  let reply: Response
+  let body: { error?: string }
+  try {
+    reply = await fetch(`${address()}/api/agent/prompt?${new URLSearchParams({ name, ...(version === undefined ? {} : { version }) })}`, {
+      headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(waitMs),
+    })
+    body = (await reply.json()) as typeof body
+    if (reply.ok) return checkPrompt(body, name)
+  } catch (error) {
+    throw new Error(`could not reach ${address()} (${describe(error)})`)
+  }
+  throw new (reply.status === 404 ? NotThere : Error)(body.error ?? `status ${reply.status}`)
+}
+
+function exactPrompt(name: string, version: string): Promise<Found> {
+  const { versions } = prompts
+  const ref = `${name}@${version}`
+  let found = versions.get(ref)
+  if (!found) {
+    found = fetchPrompt(name, 5000, version).catch((error: Error) => {
+      versions.delete(ref)
+      throw new Error(`This test needs ${ref}, but the agent could not get it: ${error.message}`)
+    })
+    versions.set(ref, found)
+  }
+  return found
+}
+
+async function livePrompt(name: string, other: string | undefined): Promise<Found> {
+  const now = prompts
+  if (Date.now() >= now.pauseUntil && Date.now() - (now.askedAt.get(name) ?? -Infinity) >= FRESH_MS) {
+    let asking = now.asking.get(name)
+    if (!asking) {
+      asking = refreshPrompt(name, now).finally(() => now.asking.delete(name))
+      now.asking.set(name, asking)
+    }
+    await asking
+  }
+  const known = now.known.get(name)
+  if (known) return known
+  // Clearun answered that this prompt is not live, so your own text is the right one.
+  if (other !== undefined && now.askedAt.has(name)) return { version: null, text: other }
+  const copy = readCopy(name)
+  if (copy) {
+    if (now.askedAt.has(name)) warnPrompt(`${name} has no live version, so its last copy is used.`)
+    else now.known.set(name, copy)
+    return copy
+  }
+  if (other !== undefined) return { version: null, text: other }
+  throw new Error(`There is no text for the prompt ${name}. Make a version live in Clearun, or give prompt() a default.`)
+}
+
+async function refreshPrompt(name: string, now: typeof prompts): Promise<void> {
+  try {
+    const found = await fetchPrompt(name, 1000)
+    const old = now.known.get(name)
+    if (old?.version !== found.version || old.text !== found.text) saveCopy(name, found)
+    now.known.set(name, found)
+    now.askedAt.set(name, Date.now())
+  } catch (error) {
+    if (error instanceof NotThere) {
+      now.known.delete(name)
+      now.askedAt.set(name, Date.now())
+    } else {
+      now.pauseUntil = Date.now() + PAUSE_MS
+      warnPrompt(`${(error as Error).message}. Prompts come from the last copy, or from your code.`)
+    }
+  }
+}
+
+/** The Python kit uses the same files. */
+const copyPath = (name: string) =>
+  join(process.env.CLEARUN_CACHE || join(homedir(), '.clearun', 'prompts'), `${createHash('sha256').update(address()).digest('hex').slice(0, 8)}-${name}.json`)
+
+function saveCopy(name: string, { version, text }: Found): void {
+  try {
+    const path = copyPath(name)
+    const part = `${path}.${randomUUID()}`
+    mkdirSync(join(path, '..'), { recursive: true })
+    try {
+      writeFileSync(part, JSON.stringify({ name, version, text }))
+      renameSync(part, path)
+    } catch {
+      rmSync(part, { force: true })
+    }
+  } catch {
+    // Only means that there is no copy.
+  }
+}
+
+function readCopy(name: string): Found | undefined {
+  try {
+    return checkPrompt(JSON.parse(readFileSync(copyPath(name), 'utf8')), name)
+  } catch {
+    return undefined
+  }
+}
+
 async function readAll(stream: AsyncIterable<unknown>, max = 20_000_000): Promise<string> {
   const chunks: Buffer[] = []
   let size = 0
@@ -396,8 +581,8 @@ async function readAll(stream: AsyncIterable<unknown>, max = 20_000_000): Promis
  * Returns the web server, or nothing when Clearun started this program for one question.
  */
 export async function serve(fn: (input: never) => unknown, { port = 4750 }: { port?: number } = {}): Promise<Server | undefined> {
-  const answer = async (call: { input?: unknown; run_id?: string; mode?: Mode; version?: string }) => {
-    const output = await runAs({ runId: call.run_id, mode: call.mode, version: call.version }, async () => fn(call.input as never))
+  const answer = async (call: { input?: unknown; run_id?: string; mode?: Mode; version?: string; prompt_version?: string }) => {
+    const output = await runAs({ runId: call.run_id, mode: call.mode, version: call.version, promptVersion: call.prompt_version }, async () => fn(call.input as never))
     await flush()
     return JSON.stringify({ output: snapshot(output) ?? null })
   }

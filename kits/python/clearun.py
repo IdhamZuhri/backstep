@@ -15,6 +15,10 @@ To let Clearun test your agent, end your program with: serve(answer)
 It answers test questions, both when Clearun starts your program and when it stays running. Use mode() to avoid real
 actions, such as sending emails, during a test.
 
+To change what your agent is told without editing its code, write the prompt in Clearun and use it here:
+    text = prompt("support", default="You help customers of {{shop}}.", variables={"shop": "Kedai Ali"})
+Call it inside your traced function, each time you need the text, so the run shows which version it used.
+
 Works with normal, async and generator functions. A new thread does not know which run it belongs to.
 To include its steps, start it with: contextvars.copy_context().run(your_function)
 """
@@ -23,20 +27,25 @@ import atexit
 import contextvars
 import dataclasses
 import functools
+import hashlib
 import hmac
+import http.client
 import inspect
 import json
 import math
 import os
+import re
 import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from collections import deque
+from pathlib import Path
 
-__all__ = ["configure", "trace", "step", "flush", "run_as", "mode", "serve"]
+__all__ = ["configure", "trace", "step", "flush", "run_as", "mode", "serve", "prompt"]
 
 _settings = {"url": None, "key": None, "agent": None, "version": None}
 _active = contextvars.ContextVar("clearun_active", default=None)  # the _Step that is working now
@@ -49,7 +58,8 @@ _MODES = ("live", "test", "attack")
 def _first_call():
     """A program that Clearun starts for one question is told about it in its environment."""
     kind = os.environ.get("CLEARUN_MODE")
-    return {"id": os.environ.get("CLEARUN_RUN_ID"), "mode": kind if kind in _MODES else "live", "version": os.environ.get("CLEARUN_VERSION")}
+    return {"id": os.environ.get("CLEARUN_RUN_ID"), "mode": kind if kind in _MODES else "live", "version": os.environ.get("CLEARUN_VERSION"),
+            "prompt_version": os.environ.get("CLEARUN_PROMPT")}
 
 
 _program_call = _first_call()
@@ -58,8 +68,8 @@ _program_call = _first_call()
 class run_as:
     """Gives the next traced run this id, so Clearun can find it: with run_as(run_id): answer(question)"""
 
-    def __init__(self, run_id, mode="test", version=None):
-        self._data = {"id": _text(run_id), "mode": mode if mode in _MODES else "test", "version": _text(version)}
+    def __init__(self, run_id, mode="test", version=None, prompt_version=None):
+        self._data = {"id": _text(run_id), "mode": mode if mode in _MODES else "test", "version": _text(version), "prompt_version": _text(prompt_version)}
 
     def __enter__(self):
         self._before = _call.set(self._data)
@@ -87,6 +97,7 @@ def configure(url=None, key=None, agent=None, version=None):
         if value is not None:
             _settings[name] = value
     _sender.retry_now()
+    _prompts.forget()
 
 
 def trace(agent=None, version=None, name=None, conversation_id=None, tags=None):
@@ -218,6 +229,7 @@ class _Step:
         self.cost = None
         self._extra = {}
         self._run = run
+        self._prompts = set()  # the versions this run used, such as support@3
         self._base = {"name": _text(name), "type": type, "input": input, "model": _text(model), "provider": _text(provider)}
         self._shown = False  # Clearun has heard of this step
         self.parent = None
@@ -263,6 +275,13 @@ class _Step:
         _sender.add("steps", {**self._base, **end, **details})
         if self._run:
             _sender.add("runs", {**self._run, **end})
+
+    def use_prompt(self, ref):
+        """Tells Clearun at once, so the version is known even if the agent is stopped."""
+        if self._run and ref not in self._prompts:
+            self._prompts.add(ref)
+            self._run["prompt_version"] = ", ".join(sorted(self._prompts))[:2000]
+            _sender.add("runs", self._run)
 
     def __enter__(self):
         self._outer = _current()
@@ -405,6 +424,11 @@ def _plain(value, parents, room):
         return "[could not be recorded]"
 
 
+def _address():
+    url = _settings["url"] or os.environ.get("CLEARUN_URL") or "http://127.0.0.1:4747"
+    return url.rstrip("/"), _settings["key"] or os.environ.get("CLEARUN_KEY")
+
+
 class _Sender:
     """Sends items from one background thread, so the agent never waits."""
 
@@ -492,8 +516,7 @@ class _Sender:
 
     def post(self, batch):
         """Returns False only when trying again later could work."""
-        url = (_settings["url"] or os.environ.get("CLEARUN_URL") or "http://127.0.0.1:4747").rstrip("/")
-        key = _settings["key"] or os.environ.get("CLEARUN_KEY")
+        url, key = _address()
         if not key:
             self.warn("CLEARUN_KEY is not set, so nothing is recorded.")
             return True
@@ -554,6 +577,155 @@ def flush(timeout=2.0):
     _sender.flush(timeout)
 
 
+_PROMPT_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
+_VARIABLE = re.compile(r"\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}")
+
+
+def prompt(name, default=None, variables=None):
+    """The live text of a prompt in Clearun, with each {{variable}} filled in.
+
+    If Clearun is closed you get the last text that arrived, or else `default`. It waits at most a second.
+    During a test of one version, a problem raises an error instead, because another text would give a false result.
+    """
+    if not isinstance(name, str) or not _PROMPT_NAME.fullmatch(name):
+        raise ValueError("A prompt name has 1 to 64 small letters, numbers, - and _, and starts with a letter or number.")
+    asked, _, number = ((_call.get() or _program_call).get("prompt_version") or "").partition("@")
+    version, text = _prompts.exact(name, number) if asked == name else _prompts.live(name, default)
+    working = _current()
+    if version and working:
+        working.root.use_prompt(f"{name}@{version}")
+
+    values = {key: _as_text(value) for key, value in (variables or {}).items() if value is not None}
+    missing = [key for key in dict.fromkeys(_VARIABLE.findall(text)) if key not in values]
+    if missing:
+        _prompts.warn(f"the prompt {name} has no value for {', '.join(missing)}.")
+    return _VARIABLE.sub(lambda found: values.get(found[1], found[0]), text)
+
+
+def _as_text(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str) if isinstance(value, (dict, list, tuple)) else str(value)
+
+
+class _Prompts:
+    """Keeps the texts of prompts, in memory and in a folder, so the agent works while Clearun is closed."""
+
+    FRESH = 5  # seconds before asking again for the live version
+    PAUSE = 30  # seconds before trying again after a problem, because each try can cost a second
+
+    def __init__(self):
+        self.lock = threading.Lock()  # so many threads make one request
+        self.clock = time.monotonic
+        self.warned = set()
+        self.forget()
+
+    def forget(self):
+        self.known = {}  # {name: (version, text)}
+        self.asked_at = {}  # {name: time}. Also for a prompt that is not live
+        self.versions = {}  # {(name, version): text}. They never change
+        self.pause_until = 0
+
+    def warn(self, message):
+        if message not in self.warned:
+            self.warned.add(message)
+            try:
+                print(f"Clearun: {message}", file=sys.stderr)
+            except Exception:
+                pass
+
+    def fetch(self, wait, **query):
+        """The answer of Clearun. LookupError means that it answered, but has no such text."""
+        url, key = _address()
+        if not key:
+            raise OSError("CLEARUN_KEY is not set")
+        request = urllib.request.Request(f"{url}/api/agent/prompt?{urllib.parse.urlencode(query)}", headers={"Authorization": "Bearer " + key})
+        try:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=wait) as reply:
+                return self.check(json.load(reply), query["name"])
+        except urllib.error.HTTPError as error:
+            with error:
+                try:
+                    reason = json.load(error)["error"]
+                except Exception:
+                    reason = f"status {error.code}"
+            raise (LookupError if error.code == 404 else OSError)(reason) from None
+        except (OSError, ValueError, http.client.HTTPException) as error:
+            raise OSError(f"could not reach {url} ({_describe(error)})") from None
+
+    @staticmethod
+    def check(data, name):
+        if not isinstance(data, dict) or data.get("name") != name or type(data.get("version")) is not int or not isinstance(data.get("text"), str) or not data["text"]:
+            raise ValueError("not a prompt")
+        return data["version"], data["text"]
+
+    def exact(self, name, number):
+        with self.lock:
+            if (name, number) not in self.versions:
+                try:
+                    self.versions[name, number] = self.fetch(5, name=name, version=number)
+                except (OSError, LookupError) as error:
+                    raise RuntimeError(f"This test needs {name}@{number}, but the agent could not get it: {error}") from None
+            return self.versions[name, number]
+
+    def live(self, name, default):
+        with self.lock:
+            now = self.clock()
+            if now >= self.pause_until and now - self.asked_at.get(name, -math.inf) >= self.FRESH:
+                try:
+                    found = self.fetch(1, name=name)
+                    if found != self.known.get(name):
+                        self.save(name, found)
+                    self.known[name] = found
+                    self.asked_at[name] = now
+                except LookupError:
+                    self.asked_at[name] = now
+                    self.known.pop(name, None)
+                except OSError as error:
+                    self.pause_until = self.clock() + self.PAUSE
+                    self.warn(f"{error}. Prompts come from the last copy, or from your code.")
+            if name in self.known:
+                return self.known[name]
+            # Clearun answered that this prompt is not live, so your own text is the right one.
+            if default is not None and name in self.asked_at:
+                return None, default
+            copy = self.read(name)
+            if copy:
+                if name in self.asked_at:
+                    self.warn(f"{name} has no live version, so its last copy is used.")
+                else:
+                    self.known[name] = copy
+                return copy
+            if default is not None:
+                return None, default
+            raise RuntimeError(f"There is no text for the prompt {name}. Make a version live in Clearun, or give prompt() a default.")
+
+    @staticmethod
+    def place(name):
+        folder = os.environ.get("CLEARUN_CACHE") or Path.home() / ".clearun" / "prompts"
+        return Path(folder) / f"{hashlib.sha256(_address()[0].encode()).hexdigest()[:8]}-{name}.json"
+
+    def save(self, name, found):
+        try:
+            place = self.place(name)
+            place.parent.mkdir(parents=True, exist_ok=True)
+            part = place.with_name(f"{place.name}.{uuid.uuid4().hex}")
+            try:
+                part.write_text(json.dumps({"name": name, "version": found[0], "text": found[1]}), encoding="utf-8")
+                os.replace(part, place)
+            except OSError:
+                part.unlink(missing_ok=True)
+        except (OSError, RuntimeError):
+            pass  # only means that there is no copy
+
+    def read(self, name):
+        try:
+            return self.check(json.loads(self.place(name).read_text(encoding="utf-8")), name)
+        except (OSError, RuntimeError, ValueError):
+            return None
+
+
+_prompts = _Prompts()
+
+
 def _join(items):
     """A stream of text is one text."""
     return "".join(items) if items and all(isinstance(item, str) for item in items) else items
@@ -568,7 +740,7 @@ def serve(function, port=4750):
 
     def answer(call):
         value = call.get("input")
-        with run_as(call.get("run_id"), call.get("mode"), call.get("version")):
+        with run_as(call.get("run_id"), call.get("mode"), call.get("version"), call.get("prompt_version")):
             result = function(**value) if len(names) > 1 and isinstance(value, dict) else function(value)
             if inspect.isawaitable(result):
                 async def wait():
@@ -645,6 +817,7 @@ def serve(function, port=4750):
 def _after_fork():
     global _sender
     _sender = _Sender()  # threads and locks do not survive a fork
+    _prompts.lock = threading.Lock()
 
 
 if hasattr(os, "register_at_fork"):

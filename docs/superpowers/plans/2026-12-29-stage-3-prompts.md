@@ -134,11 +134,11 @@ export function promptNumbers(db, name: string): VersionNumbers[]
 | `PUT /api/prompts/:name/hidden` | `{ hidden }` |
 | `GET /api/agent/prompt?name=&version=` | For agents. Needs the key. `{ name, version, text }`, or 404 with the reason |
 
-- [ ] **Step 1: Write failing tests:** each address once; `/api/agent/prompt` without a key or with a wrong one is 401; with the key it gives the live text, and an asked version even when it is not live; a prompt with no live version is 404 with "has no live version"; the key alone cannot save, hide or make a version live from another website; a request from another website is refused.
-- [ ] **Step 2: Run them.** Expected: FAIL with 404.
-- [ ] **Step 3: Implement.** The agents' address is outside `/api/prompts/`, so it can never clash with a prompt's name.
-- [ ] **Step 4: Run them.** Expected: PASS.
-- [ ] **Step 5: Commit** `feat: addresses for prompts`.
+- [x] **Step 1: Write failing tests:** each address once; `/api/agent/prompt` without a key or with a wrong one is 401; with the key it gives the live text, and an asked version even when it is not live; a prompt with no live version is 404 with "has no live version"; the key alone cannot save, hide or make a version live from another website; a request from another website is refused.
+- [x] **Step 2: Run them.** Expected: FAIL with 404.
+- [x] **Step 3: Implement.** The agents' address is outside `/api/prompts/`, so it can never clash with a prompt's name.
+- [x] **Step 4: Run them.** Expected: PASS.
+- [x] **Step 5: Commit** `feat: addresses for prompts`.
 
 ### Task 4: Python kit
 
@@ -162,7 +162,7 @@ When Clearun answers 404, use `default` before the copy, and warn once.
 
 `CLEARUN_CACHE` changes the folder. A folder that cannot be written is not an error. The version used is added to the run that is working now, sorted and without repeats; a default is recorded as nothing. Outside a run, the text is returned and nothing is recorded.
 
-- [ ] **Step 1: Write failing tests** against a small server in the test:
+- [x] **Step 1: Write failing tests** against a small server in the test:
   - live text with `variables={"shop": "Kedai Ali"}` is filled in, and the run arrives with `prompt_version` `support@3`
   - two prompts in one run give `greeting@1, support@3`; the same prompt twice gives it once
   - the live version changes: a call more than 5 seconds later gives the new text (move the kit's clock, do not wait)
@@ -173,10 +173,10 @@ When Clearun answers 404, use `default` before the copy, and warn once.
   - braces and JSON in the text are unchanged; a missing value stays `{{shop}}` with one warning
   - name `../x` is refused before anything is read or written; a damaged copy file is ignored
   - works inside `async` functions, and in `asyncio.to_thread` the version is still recorded
-- [ ] **Step 2: Run them.** `npm run test:py`. Expected: FAIL, no `prompt`.
-- [ ] **Step 3: Implement.** One lock around fetching, so many threads make one request.
-- [ ] **Step 4: Run them.** Expected: PASS.
-- [ ] **Step 5: Commit** `feat: live prompts in the Python kit`.
+- [x] **Step 2: Run them.** `npm run test:py`. Expected: FAIL, no `prompt`.
+- [x] **Step 3: Implement.** One lock around fetching, so many threads make one request.
+- [x] **Step 4: Run them.** Expected: PASS.
+- [x] **Step 5: Commit** `feat: live prompts in the Python kit`.
 
 ### Task 5: JavaScript kit
 
