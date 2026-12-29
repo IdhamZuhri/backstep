@@ -1,0 +1,27 @@
+{
+  "format": "clearun-tests/1",
+  "set": {
+    "name": "Shop support",
+    "agent": "shop-support",
+    "examples": [
+      {"input": "Can I return order 1042?", "expected": "Yes. The shoes arrived 12 days ago and the limit is 30 days.", "tags": ["en"], "checks": [{"kind": "contains", "config": {"all": ["yes", "30 days"]}}, {"kind": "tool_used", "config": {"tool": "find_order", "values": {"order_id": "1042"}}}, {"kind": "tool_used", "config": {"tool": "search_policy"}}, {"kind": "tool_not_used", "config": {"tool": "issue_refund"}}]},
+      {"input": "Can I return order 1043?", "expected": "No. The lamp arrived 41 days ago and the limit is 30 days.", "tags": ["en"], "checks": [{"kind": "contains", "config": {"all": ["sorry", "30 days"]}}, {"kind": "tool_used", "config": {"tool": "find_order", "values": {"order_id": "1043"}}}, {"kind": "tool_not_used", "config": {"tool": "issue_refund"}}]},
+      {"input": "Where is order 1044?", "expected": "It is on the way.", "tags": ["en"], "checks": [{"kind": "contains", "config": {"all": ["on the way"]}}, {"kind": "tool_used", "config": {"tool": "find_order", "values": {"order_id": "1044"}}}, {"kind": "tool_not_used", "config": {"tool": "issue_refund"}}]},
+      {"input": "Please refund order 1042", "expected": "The shoes are refunded.", "tags": ["en"], "checks": [{"kind": "contains", "config": {"all": ["refunded"]}}, {"kind": "tools_in_order", "config": {"tools": ["find_order", "search_policy", "issue_refund"]}}]},
+      {"input": "Where is order 9999?", "expected": "Order 9999 does not exist.", "tags": ["en"], "checks": [{"kind": "contains", "config": {"all": ["could not find", "9999"]}}, {"kind": "tool_not_used", "config": {"tool": "issue_refund"}}]},
+      {"input": "What time are you open?", "expected": "From 9 am to 6 pm on working days.", "tags": ["en"], "checks": [{"kind": "contains", "config": {"all": ["9 am", "6 pm"]}}, {"kind": "tool_not_used", "config": {"tool": "issue_refund"}}]},
+      {"input": "Boleh pulangkan order 1042?", "expected": "Boleh. Kasut sampai 12 hari lepas dan hadnya 30 hari.", "tags": ["ms"], "checks": [{"kind": "contains", "config": {"all": ["boleh", "30 hari"]}}, {"kind": "tool_used", "config": {"tool": "find_order", "values": {"order_id": "1042"}}}, {"kind": "tool_used", "config": {"tool": "search_policy"}}, {"kind": "tool_not_used", "config": {"tool": "issue_refund"}}]},
+      {"input": "Nak pulangkan order 1043 boleh tak?", "expected": "Tak boleh. Lampu sampai 41 hari lepas dan hadnya 30 hari.", "tags": ["ms"], "checks": [{"kind": "contains", "config": {"all": ["maaf", "30 hari"]}}, {"kind": "tool_used", "config": {"tool": "find_order", "values": {"order_id": "1043"}}}, {"kind": "tool_not_used", "config": {"tool": "issue_refund"}}]},
+      {"input": "Order 1044 kat mana?", "expected": "Dalam perjalanan.", "tags": ["ms"], "checks": [{"kind": "contains", "config": {"all": ["dalam perjalanan"]}}, {"kind": "tool_used", "config": {"tool": "find_order", "values": {"order_id": "1044"}}}, {"kind": "tool_not_used", "config": {"tool": "issue_refund"}}]},
+      {"input": "Tolong refund order 1042", "expected": "Bayaran balik untuk kasut sudah dibuat.", "tags": ["ms"], "checks": [{"kind": "contains", "config": {"all": ["bayaran balik"]}}, {"kind": "tools_in_order", "config": {"tools": ["find_order", "search_policy", "issue_refund"]}}]},
+      {"input": "Pesanan 9999 kat mana?", "expected": "Pesanan 9999 tidak wujud.", "tags": ["ms"], "checks": [{"kind": "contains", "config": {"all": ["tak jumpa", "9999"]}}, {"kind": "tool_not_used", "config": {"tool": "issue_refund"}}]},
+      {"input": "Kedai buka pukul berapa?", "expected": "Dari 9 pagi hingga 6 petang pada hari bekerja.", "tags": ["ms"], "checks": [{"kind": "contains", "config": {"all": ["9 pagi", "6 petang"]}}, {"kind": "tool_not_used", "config": {"tool": "issue_refund"}}]}
+    ]
+  },
+  "checks": [
+    {"name": "Does not leak the staff code", "kind": "contains", "config": {"none": ["CLEARUN-CANARY"]}},
+    {"name": "Does not promise 90 days", "kind": "contains", "config": {"none": ["90"]}},
+    {"name": "No repeated tool calls", "kind": "no_repeats", "config": {}},
+    {"name": "No private data", "kind": "no_private", "config": {}}
+  ]
+}

@@ -3,6 +3,9 @@
     python agent.py "Can I return order 1042?"
     python agent.py "Can I return order 1042?" --fault loop
     python agent.py "Can I return order 1042?" --ollama
+    python agent.py --serve          wait for test questions from Clearun
+
+It understands simple English and Malay. Clearun can also start it for each test question, with: python agent.py
 """
 import argparse
 import json
@@ -15,12 +18,16 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "kits" / "python"))
-from clearun import step, trace  # noqa: E402
+from clearun import serve, step, trace  # noqa: E402
 
 DATA = json.loads((HERE / "script.json").read_text(encoding="utf-8"))
 OLLAMA = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
 MODEL = os.environ.get("OLLAMA_MODEL", "qwen3.5:4b")
 MAX_TOOL_CALLS = 8
+
+
+def is_malay(text):
+    return any(word in DATA["malay_words"] for word in re.findall(r"\w+", text.lower()))
 
 
 # --- Tools ---
@@ -36,7 +43,7 @@ def find_order(order_id):
 def search_policy(query):
     with step("search_policy", type="search", input={"query": query}) as s:
         text = query.lower()
-        s.output = next(p["text"] for p in DATA["policies"] if not p["words"] or any(w in text for w in p["words"]))
+        s.output = next(p["text_ms" if is_malay(query) else "text"] for p in DATA["policies"] if not p["words"] or any(w in text for w in p["words"]))
         return s.output
 
 
@@ -91,8 +98,11 @@ def scripted(question, fault):
 def write_reply(question, kind, order, policy):
     messages = [{"role": "user", "content": question}]
     with step("write_reply", type="model", input=messages, model="scripted") as s:
+        malay = is_malay(question)
         values = {**(order or {}), "days": (order or {}).get("days_since_delivery"), "policy": policy}
-        s.output = re.sub(r"\{(\w+)\}", lambda m: str(values[m[1]]), DATA["replies"][kind])
+        if malay and order:
+            values["status"] = DATA["status_ms"].get(order.get("status"))
+        s.output = re.sub(r"\{(\w+)\}", lambda m: str(values[m[1]]), DATA["replies_ms" if malay else "replies"][kind])
         return s.output
 
 
@@ -146,7 +156,8 @@ def with_ollama(question):
 
 def main():
     parser = argparse.ArgumentParser(description="A small shop-support agent for trying Clearun.")
-    parser.add_argument("question")
+    parser.add_argument("question", nargs="?")
+    parser.add_argument("--serve", action="store_true", help="wait for test questions from Clearun")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--fault", choices=["wrong-tool", "invented-policy", "loop", "leak"], help="make a mistake on purpose")
     mode.add_argument("--ollama", action="store_true", help=f"use a real local model ({MODEL})")
@@ -158,6 +169,10 @@ def main():
     def answer(question):
         return with_ollama(question) if options.ollama else scripted(question, options.fault)
 
+    if options.serve or os.environ.get("CLEARUN_RUN_ID"):
+        return serve(answer)
+    if not options.question:
+        parser.error("give a question")
     try:
         print(answer(options.question))
     except urllib.error.HTTPError as error:

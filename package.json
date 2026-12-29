@@ -12,6 +12,7 @@
     "start": "node --disable-warning=ExperimentalWarning server/main.ts",
     "test": "node --disable-warning=ExperimentalWarning --test \"tests/*.test.ts\"",
     "test:py": "python -m unittest discover -s tests",
+    "evals": "node --disable-warning=ExperimentalWarning server/cli.ts",
     "judge:measure": "node --disable-warning=ExperimentalWarning tests/measure-judge.ts",
     "check": "tsc --noEmit && tsc --noEmit -p web",
     "build": "vite build web"

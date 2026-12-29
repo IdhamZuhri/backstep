@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { checkRun, judgeRun } from '../checks/run.ts'
 import { readRule } from '../checks/types.ts'
@@ -18,6 +20,7 @@ export interface EvalDeps {
   runner: Runner
 }
 
+const ROOT = resolve(import.meta.dirname, '../..')
 type Fields = Record<string, unknown>
 const readFields = async (req: Parameters<typeof readJson>[0]): Promise<Fields> => {
   const body = await readJson(req)
@@ -114,6 +117,16 @@ export function evalRoutes({ db, ai, runner }: EvalDeps): Route[] {
         const file = found(exportTestSet(db, params[0]!), 'Test set')
         res.setHeader('content-disposition', `attachment; filename="clearun-tests-${fileTime()}.json"`)
         return file
+      },
+    },
+
+    {
+      // The sample agent that comes with Clearun, so its command is known and safe.
+      method: 'POST', path: /^\/api\/sample$/, changes: true,
+      handle: () => {
+        const set = importTestSet(db, JSON.parse(readFileSync(join(ROOT, 'examples', 'shop-agent', 'tests.json'), 'utf8')))
+        if (!getTarget(db, set.agent)) saveTarget(db, set.agent, { kind: 'command', command: 'node examples/shop-agent/agent.ts', folder: ROOT })
+        return { id: set.id }
       },
     },
 

@@ -260,11 +260,11 @@ compareExperiments(before, after): { rows: { example; before; after; change: 'im
 
 The sample agent answers when called by Clearun, understands the Malay forms of its questions ("Boleh pulangkan order 1042?", "Order 1044 kat mana?"), replies in the same language, and takes its fault from `CLEARUN_SAMPLE_FAULT` too. The set has 12 examples, 6 English and 6 Malay, and uses rule checks only, so it works without Ollama.
 
-- [ ] **Step 1: Write failing tests:** the correct agent scores 100% and exits 0; each of `wrong-tool`, `invented-policy`, `loop` and `leak` scores lower, exits 1, and at least one failed check names the fault; Clearun closed exits 2.
-- [ ] **Step 2:** run both test files - Expected: FAIL.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4:** `npm test` and `npm run test:py` - Expected: PASS.
-- [ ] **Step 5: Commit** `feat: sample test set and command-line evals`.
+- [x] **Step 1: Write failing tests:** the correct agent scores 100% and exits 0; each of `wrong-tool`, `invented-policy`, `loop` and `leak` scores lower, exits 1, and at least one failed check names the fault; Clearun closed exits 2.
+- [x] **Step 2:** run both test files - Expected: FAIL.
+- [x] **Step 3: Implement.**
+- [x] **Step 4:** `npm test` and `npm run test:py` - Expected: PASS.
+- [x] **Step 5: Commit** `feat: sample test set and command-line evals`.
 
 ### Task 10: Screens for test sets and checks
 
