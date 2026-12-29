@@ -29,6 +29,7 @@ A personal, complete toolkit to trace, evaluate, secure and improve an AI agent.
 | Constraint | Meaning |
 |---|---|
 | Decided by the owner | Built from scratch; no dependence on other eval tools; skip anything paid |
+| Languages (decided 2026-12-29) | English first, and Malay where possible, including mixed and informal Malay. This covers test examples, AI-judge instructions, attack tests and private-data rules. Text in other languages is stored and shown undamaged, but gets no special work. The screens are in English |
 | Computer | Windows 11, 16 GB RAM, RTX 4050 with 6 GB memory |
 | Already installed | Node.js 24, Python 3.12, Ollama with `qwen3.5:4b` and `nomic-embed-text` |
 
