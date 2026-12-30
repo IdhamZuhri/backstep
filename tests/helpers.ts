@@ -11,7 +11,7 @@ export async function startApp(over: Partial<AppDeps> = {}) {
   await new Promise<void>((done) => app.listen(over.port ?? 0, '127.0.0.1', done))
   const { port } = app.address() as AddressInfo
   return {
-    db, port, stopTests: app.stopTests, url: `http://127.0.0.1:${port}`,
+    db, port, stopTests: app.stopTests, worker: app.worker, url: `http://127.0.0.1:${port}`,
     close: () => new Promise<void>((done) => { app.close(() => done()); app.closeAllConnections() }),
   }
 }

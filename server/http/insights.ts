@@ -1,12 +1,31 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { countWaiting, deleteLiveCheck, listLiveChecks, saveLiveCheck } from '../store/live.ts'
+import { getProblem, listProblems, setProblemState } from '../store/problems.ts'
+import type { ProblemState } from '../types.ts'
 import { readJson } from './body.ts'
-import { found, type Route } from './route.ts'
+import { choice, found, text, type Route } from './route.ts'
 
 /** Watching new runs. An agent has the key too, so only the pages can change what is watched. */
 export function insightRoutes({ db }: { db: DatabaseSync }): Route[] {
   const live = () => ({ checks: listLiveChecks(db), waiting: countWaiting(db) })
   return [
+    {
+      method: 'GET', path: /^\/api\/problems$/,
+      handle: ({ query }) => {
+        const agent = text(query, 'agent')
+        const state = choice(query, 'state', ['open', 'fixed', 'ignored'])
+        return listProblems(db, { ...(agent ? { agent } : {}), ...(state ? { state } : {}) })
+      },
+    },
+    { method: 'GET', path: /^\/api\/problems\/([^/]+)$/, handle: ({ params }) => found(getProblem(db, params[0]!), 'Problem') },
+    {
+      method: 'PUT', path: /^\/api\/problems\/([^/]+)$/, pageOnly: true,
+      handle: async ({ req, params }) => {
+        const { state } = ((await readJson(req)) ?? {}) as { state?: ProblemState }
+        found(setProblemState(db, params[0]!, state as ProblemState) || null, 'Problem')
+        return found(getProblem(db, params[0]!), 'Problem')
+      },
+    },
     { method: 'GET', path: /^\/api\/live-checks$/, handle: live },
     {
       method: 'PUT', path: /^\/api\/live-checks$/, pageOnly: true,

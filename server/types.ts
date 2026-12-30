@@ -151,6 +151,35 @@ export interface AgentInfo {
   versions: string[]
 }
 
+export type ProblemKind = 'tool_error' | 'model_error' | 'run_error' | 'repeat' | 'interrupted' | 'check' | 'rating'
+export type ProblemState = 'open' | 'fixed' | 'ignored'
+
+/** Runs that went wrong in the same way. */
+export interface Problem {
+  id: string
+  agent: string
+  kind: ProblemKind
+  title: string
+  state: ProblemState
+  fixed_us: number | null
+  /** When it happened again after it was fixed. */
+  back_us: number | null
+  runs: number
+  first_us: number
+  last_us: number
+  first_version: string | null
+}
+
+export interface ProblemDetail extends Problem {
+  versions: string[]
+  /** All runs of the agent between the first and the last of these. */
+  agent_runs: number
+  /** The newest ones, each with another question. */
+  examples: { run_id: string; step_id: string | null; detail: string; version: string | null; start_us: number; preview: string }[]
+  /** `versions` are those that had the problem for the first time in this part. */
+  over_time: { start_us: number; runs: number; versions: string[] }[]
+}
+
 /** A check that new runs of an agent get by themselves. */
 export interface LiveCheck {
   agent: string

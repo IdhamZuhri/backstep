@@ -30,7 +30,8 @@ function readJsonText(value: unknown): unknown {
 }
 
 /** The same value with its names in a fixed order, so equal calls look equal. */
-const sorted = (value: unknown): unknown =>
+/** The same content always gives the same text, whatever the order of its fields. */
+export const sorted = (value: unknown): unknown =>
   Array.isArray(value) ? value.map(sorted) : isObject(value) ? Object.fromEntries(Object.keys(value).sort().map((k) => [k, sorted(value[k])])) : value
 
 const short = (text: string, max = 200) => (text.length > max ? `${text.slice(0, max)}...` : text)

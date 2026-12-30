@@ -119,8 +119,8 @@ These are known small faults from stages 2 and 4. They matter more now, because 
 - `repeat` comes before errors: a loop that ends with "Stopped after 8 repeated tool calls" is a loop, and only that.
 - States: `open`, `fixed`, `ignored`. A live run that started after `fixed_us` makes a fixed problem open again, marked "Came back". An ignored one stays ignored.
 - Existing runs are grouped after the upgrade, newest first, 200 in each round, without slowing the pages.
-- [ ] Failing tests for each row of the table and each line above, in English and Malay messages, plus: the sample's faults `loop`, `leak`, `wrong-tool` and `invented-policy` give one problem each (the last three with a check), its correct runs give none, and an unknown order number gives none; "first version" is by the time of the run, not of the import; 100,000 runs list in under 1 second; nothing hidden appears in a title
-- [ ] Implement. Commit `feat: group failures into problems`
+- [x] Failing tests for each row of the table and each line above, in English and Malay messages, plus: the sample's faults `loop`, `leak`, `wrong-tool` and `invented-policy` give one problem each (the last three with a check), its correct runs give none, and an unknown order number gives none; "first version" is by the time of the run, not of the import; 100,000 runs list in under 1 second; nothing hidden appears in a title
+- [x] Implement. Commit `feat: group failures into problems`
 
 ### Task 5: Problems pages
 

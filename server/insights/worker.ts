@@ -1,16 +1,19 @@
-import { setImmediate } from 'node:timers/promises'
+import { setImmediate, setTimeout as sleep } from 'node:timers/promises'
 import type { DatabaseSync } from 'node:sqlite'
 import { judgeRun } from '../checks/run.ts'
 import { runRule } from '../checks/rules.ts'
 import { kinds } from '../checks/types.ts'
 import type { LocalAi } from '../local-ai/ollama.ts'
 import { transaction } from '../store/db.ts'
-import { getCheck, saveResults } from '../store/evals.ts'
+import { getCheck, listResults, readRating, saveResults } from '../store/evals.ts'
 import { addWaiting, checksFor, dropWaiting, isJudged, markSeen, nextWaiting, readyRuns, trimWaiting } from '../store/live.ts'
+import { recordProblems } from '../store/problems.ts'
 import { getRun } from '../store/read.ts'
+import { findProblems } from './find.ts'
 
 /** Pages must stay quick, so the worker gives way after this time. */
 const TURN_MS = 60
+const REST_MS = 15
 const BATCH = 50
 
 export interface Worker {
@@ -40,7 +43,7 @@ export function createWorker({ db, ai, everyMs = 2000, quietMs = 3000, now = () 
   let judging: Promise<void> | null = null
 
   function lookAt(id: string): void {
-    const found = getRun(db, id)
+    const found = getRun(db, id, now())
     if (!found) return
     const { run, tree } = found
     // A failed run is already a failure, so checking its missing answer would only say it twice.
@@ -49,6 +52,7 @@ export function createWorker({ db, ai, everyMs = 2000, quietMs = 3000, now = () 
       saveResults(db, id, due.filter((check) => kinds[check.kind].by === 'rule').map((check) => ({ check, outcome: runRule(check, run, tree, null) })))
       for (const check of due) if (kinds[check.kind].by === 'ai') addWaiting(db, id, check.id)
     }
+    recordProblems(db, run, findProblems(run, tree, listResults(db, id), readRating(db, id)?.thumb ?? null))
   }
 
   async function lookAtAll(): Promise<void> {
@@ -66,7 +70,7 @@ export function createWorker({ db, ai, everyMs = 2000, quietMs = 3000, now = () 
         // Also after a problem, because it would only fail again.
         markSeen(db, id)
         if (performance.now() - turn > TURN_MS) {
-          await setImmediate()
+          await sleep(REST_MS)
           turn = performance.now()
         }
       }

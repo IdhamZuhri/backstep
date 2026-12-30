@@ -138,7 +138,7 @@ const summaryColumns = `num, id, agent, version, conversation_id, name, status, 
   (select count(*) from results where run_id = runs.id and verdict = 'fail') as failed_checks`
 
 /** Turns the start of some JSON into one short line. */
-function previewText(json: unknown): string {
+export function previewText(json: unknown): string {
   if (typeof json !== 'string') return ''
   let text = json
   if (json.startsWith('"')) {

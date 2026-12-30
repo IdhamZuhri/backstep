@@ -24,6 +24,7 @@ import { createAttacker, type Attacker } from '../security/runner.ts'
 import { HttpError, readBody, readJson } from './body.ts'
 import { evalRoutes } from './evals.ts'
 import { promptRoutes } from './prompts.ts'
+import { problemsOf } from '../store/problems.ts'
 import { createWorker, type Worker } from '../insights/worker.ts'
 import { insightRoutes } from './insights.ts'
 import { securityRoutes } from './security.ts'
@@ -132,7 +133,7 @@ function routes(deps: AppDeps, ai: LocalAi, runner: Runner, attacker: Attacker):
     },
     {
       method: 'GET', path: /^\/api\/runs\/([^/]+)$/,
-      handle: ({ params }) => ({ ...found(getRun(db, params[0]!), 'Run'), results: listResults(db, params[0]!), rating: readRating(db, params[0]!) }),
+      handle: ({ params }) => ({ ...found(getRun(db, params[0]!), 'Run'), results: listResults(db, params[0]!), rating: readRating(db, params[0]!), problems: problemsOf(db, params[0]!) }),
     },
     { method: 'GET', path: /^\/api\/runs$/, handle: ({ query }) => listRuns(db, readFilter(query)) },
     { method: 'DELETE', path: /^\/api\/runs$/, changes: true, handle: async ({ req }) => ({ deleted: deleteRuns(db, await readJson(req)) }) },

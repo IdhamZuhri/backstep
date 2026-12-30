@@ -48,7 +48,7 @@ export function deleteRuns(db: DatabaseSync, body: unknown): number {
     : [OLD_RUNS, before as number]
   return transaction(db, () => {
     db.prepare(`delete from step_search where rowid in (select num from steps where run_id in (select id from runs where ${condition}))`).run(value)
-    for (const table of ['results', 'ratings', 'run_prompts', 'unseen', 'live_waiting']) db.prepare(`delete from ${table} where run_id in (select id from runs where ${condition})`).run(value)
+    for (const table of ['results', 'ratings', 'run_prompts', 'unseen', 'live_waiting', 'run_problems']) db.prepare(`delete from ${table} where run_id in (select id from runs where ${condition})`).run(value)
     db.prepare(`delete from steps where run_id in (select id from runs where ${condition})`).run(value)
     db.prepare(`delete from search where rowid in (select num from runs where ${condition})`).run(value)
     return Number(db.prepare(`delete from runs where ${condition}`).run(value).changes)

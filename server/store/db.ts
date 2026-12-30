@@ -121,6 +121,18 @@ export const migrations = [
     insert into unseen(run_id) select new.id where new.source = 'live' and not exists(select 1 from unseen where run_id = new.id);
   end;
   `,
+  // run_problems repeats the time and version of the run, so a problem with many runs can be counted quickly.
+  `
+  create table problems(
+    id text primary key, agent text not null, signature text not null, kind text not null, title text not null, state text not null default 'open',
+    fixed_us integer, back_us integer, suggestion text, unique(agent, signature)
+  );
+  create table run_problems(
+    problem_id text not null, start_us integer not null, run_id text not null, version text, step_id text, detail text not null, primary key(problem_id, start_us, run_id)
+  ) without rowid;
+  create index run_problems_run on run_problems(run_id);
+  insert into unseen(run_id) select id from runs where source = 'live' and id not in (select run_id from unseen) order by start_us;
+  `,
 ]
 
 /** Inside another transaction, the outer one decides. */
