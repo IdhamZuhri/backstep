@@ -10,14 +10,14 @@ export const Status = ({ value }: { value: RunRow['status'] }) => (
   <span className={`status status-${value}`}><Icon name={value} size={14} />{statusWords[value]}</span>
 )
 
-export function CopyButton({ text, label = 'Copy' }: { text: string | (() => string); label?: string }) {
+export function CopyButton({ text, label = 'Copy' }: { text: string | (() => string | Promise<string>); label?: string }) {
   const [result, setResult] = useState('')
   useEffect(() => {
     if (!result) return
     const timer = setTimeout(() => setResult(''), 1500)
     return () => clearTimeout(timer)
   }, [result])
-  const copy = () => navigator.clipboard.writeText(typeof text === 'string' ? text : text()).then(() => setResult('Copied'), () => setResult('Could not copy'))
+  const copy = () => Promise.resolve(typeof text === 'string' ? text : text()).then((value) => navigator.clipboard.writeText(value)).then(() => setResult('Copied'), () => setResult('Could not copy'))
   return <button type="button" className="button small" onClick={copy}><Icon name="copy" size={14} /><span aria-live="polite">{result || label}</span></button>
 }
 

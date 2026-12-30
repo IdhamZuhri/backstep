@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { LocalAiError } from '../local-ai/ollama.ts'
 import { HttpError } from './body.ts'
 
 export interface Call {
@@ -45,3 +46,8 @@ export function fileTime(): string {
   const now = new Date()
   return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 23).replace(/[:.]/g, '-')
 }
+
+/** A problem with the local AI is not a mistake in the request, and its message is meant for the user. */
+export const fromAi = <T>(work: Promise<T>): Promise<T> => work.catch((error: unknown) => {
+  throw error instanceof LocalAiError ? new HttpError(503, error.message) : error
+})

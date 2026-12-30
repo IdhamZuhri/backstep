@@ -1,14 +1,17 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { checkAlerts } from '../insights/alerts.ts'
+import { assistantText, explain, gatherEvidence } from '../insights/explain.ts'
+import type { LocalAi } from '../local-ai/ollama.ts'
 import { deleteRule, listAlerts, listRules, markAlertsSeen, news, saveRule } from '../store/alerts.ts'
 import { countWaiting, deleteLiveCheck, listLiveChecks, saveLiveCheck } from '../store/live.ts'
 import { getProblem, listProblems, setProblemState } from '../store/problems.ts'
+import { readJudgeModel } from '../store/settings.ts'
 import type { ProblemState } from '../types.ts'
 import { readJson } from './body.ts'
-import { choice, found, text, type Route } from './route.ts'
+import { choice, found, fromAi, text, type Route } from './route.ts'
 
 /** Watching new runs. An agent has the key too, so only the pages can change what is watched. */
-export function insightRoutes({ db }: { db: DatabaseSync }): Route[] {
+export function insightRoutes({ db, ai }: { db: DatabaseSync; ai: LocalAi }): Route[] {
   const live = () => ({ checks: listLiveChecks(db), waiting: countWaiting(db) })
   return [
     {
@@ -28,6 +31,16 @@ export function insightRoutes({ db }: { db: DatabaseSync }): Route[] {
         return found(getProblem(db, params[0]!), 'Problem')
       },
     },
+    {
+      method: 'POST', path: /^\/api\/problems\/([^/]+)\/explain$/, pageOnly: true,
+      handle: ({ res, params }) => {
+        found(getProblem(db, params[0]!), 'Problem')
+        const stop = new AbortController()
+        res.once('close', () => stop.abort())
+        return fromAi(explain(db, ai, params[0]!, readJudgeModel(db), stop.signal))
+      },
+    },
+    { method: 'GET', path: /^\/api\/problems\/([^/]+)\/copy$/, handle: ({ params, query }) => ({ text: assistantText(found(gatherEvidence(db, params[0]!, { hide: text(query, 'private') !== 'show' }), 'Problem')) }) },
     { method: 'GET', path: /^\/api\/alerts$/, handle: () => ({ rules: listRules(db), alerts: listAlerts(db) }) },
     { method: 'GET', path: /^\/api\/alerts\/news$/, handle: () => news(db) },
     { method: 'POST', path: /^\/api\/alerts\/seen$/, pageOnly: true, handle: () => { markAlertsSeen(db); return news(db) } },

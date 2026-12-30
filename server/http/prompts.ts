@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
-import { LocalAiError, type LocalAi } from '../local-ai/ollama.ts'
+import type { LocalAi } from '../local-ai/ollama.ts'
 import { fill, NAME, NAME_RULE, variablesOf } from '../prompts/text.ts'
 import { fetchPrompt, getPrompt, hidePrompt, listPrompts, promptNumbers, savePrompt, setLive, undoLive } from '../store/prompts.ts'
 import { HttpError, readJson } from './body.ts'
-import { found, number, text, type Route } from './route.ts'
+import { found, fromAi, number, text, type Route } from './route.ts'
 
 const SAMPLE = resolve(import.meta.dirname, '../../examples/shop-agent/prompts.json')
 
@@ -15,11 +15,6 @@ export interface PromptDeps {
 }
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value.trim() !== ''
-
-/** A problem with the local AI is not a mistake in the request, and its message is meant for the user. */
-const fromAi = <T>(work: Promise<T>): Promise<T> => work.catch((error: unknown) => {
-  throw error instanceof LocalAiError ? new HttpError(503, error.message) : error
-})
 
 export function promptRoutes({ db, ai }: PromptDeps): Route[] {
   const existing = (name: string) => found(getPrompt(db, name), 'Prompt').name

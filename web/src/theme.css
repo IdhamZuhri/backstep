@@ -456,3 +456,7 @@ fieldset.plain { display: contents; }
 .rule-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: 12px; margin-bottom: 12px; }
 .ready, .notify { margin-bottom: 16px; align-items: center; }
 .rows p { margin: 2px 0; }
+.idea { margin: 0; }
+.idea dt { font-weight: 600; margin-top: 8px; }
+.idea dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.idea + p { margin-top: 12px; }

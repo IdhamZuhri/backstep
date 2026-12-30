@@ -3,7 +3,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { adviceFor } from '../insights/advice.ts'
 import type { Found } from '../insights/find.ts'
 import { InputError } from '../ingest/native.ts'
-import type { Problem, ProblemDetail, ProblemState, RunRow } from '../types.ts'
+import type { Problem, ProblemDetail, ProblemState, RunRow, Suggestion } from '../types.ts'
 import { getCheck } from './evals.ts'
 import { previewText } from './read.ts'
 
@@ -66,11 +66,15 @@ export function getProblem(db: DatabaseSync, id: string): ProblemDetail | null {
   const first = examples[0]
   const row = first?.step_id && db.prepare('select id, run_id, name, type, input, error from steps where run_id = ? and id = ?').get(first.run_id, first.step_id)
   const step = row ? ({ ...row, input: typeof row.input === 'string' ? JSON.parse(row.input) : null } as ProblemDetail['step']) : null
-  const { signature } = db.prepare('select signature from problems where id = ?').get(id) as { signature: string }
+  const { signature, suggestion } = db.prepare('select signature, suggestion from problems where id = ?').get(id) as { signature: string; suggestion: string | null }
   const check = problem.kind === 'check' ? getCheck(db, signature.slice('check|'.length)) : null
   const advice = adviceFor({ kind: problem.kind, signature, detail: first?.detail ?? '' }, check)
-  return { ...problem, advice, step, versions: versions.map((v) => v.version), agent_runs, examples, over_time: parts }
+  return { ...problem, advice, suggestion: suggestion === null ? null : JSON.parse(suggestion), step, versions: versions.map((v) => v.version), agent_runs, examples, over_time: parts }
 }
+
+export const signatureOf = (db: DatabaseSync, id: string) => db.prepare('select signature from problems where id = ?').get(id)!.signature as string
+
+export const saveSuggestion = (db: DatabaseSync, id: string, suggestion: Suggestion) => void db.prepare('update problems set suggestion = ? where id = ?').run(JSON.stringify(suggestion), id)
 
 /** Your own decision. A fixed problem opens again by itself when it comes back; an ignored one does not. */
 export function setProblemState(db: DatabaseSync, id: string, state: ProblemState): boolean {

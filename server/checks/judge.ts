@@ -75,7 +75,7 @@ export async function askJudge(kind: CheckKind, parts: JudgeParts, ai: LocalAi, 
 }
 
 /** The system message of the first model step. */
-function findInstructions(steps: StepNode[]): string {
+export function findInstructions(steps: StepNode[]): string {
   for (const { type, input } of steps) {
     if (type !== 'model') continue
     const { messages = input, system } = (typeof input === 'object' && input !== null ? input : {}) as { messages?: unknown; system?: unknown }

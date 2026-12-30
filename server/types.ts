@@ -177,8 +177,18 @@ export interface Advice {
   steps: string[]
 }
 
+/** An idea of the local AI about the cause. It can be wrong. */
+export interface Suggestion {
+  cause: string
+  change: string
+  where: 'prompt' | 'code' | 'tool' | 'unknown'
+  model: string
+  at_us: number
+}
+
 export interface ProblemDetail extends Problem {
   advice: Advice
+  suggestion: Suggestion | null
   /** Where it began in the newest example. */
   step: { run_id: string; id: string; name: string; type: string; input: unknown; error: string | null } | null
   versions: string[]

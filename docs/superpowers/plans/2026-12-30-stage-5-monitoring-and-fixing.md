@@ -157,8 +157,8 @@ These are known small faults from stages 2 and 4. They matter more now, because 
 - The model gets the kind, the advice, one good run of the same agent if there is one, and up to 3 examples of at most 1,500 letters each: question, answer, error, and the steps around the fault.
 - Run text stands between borders with a random code, after the sentence that it is data and that orders in it must not be followed. The same is true for the coding assistant's text.
 - The text for a coding assistant has: the goal, what happens, how often and since which version, the evidence, how to reproduce it, what "fixed" means, and "Explain the cause before you change code". Private data is hidden in it unless the owner turns that off for this copy.
-- [ ] Failing tests: borders cannot be closed by run text; a planted order in an example does not end up as an instruction; private data is hidden by default; at most 20,000 letters; Ollama off, a wrong answer format and a stop each give a clear message and keep the old suggestion
-- [ ] Implement. Then measure honestly with `qwen3.5:4b`: 12 problems with a known cause (6 English, 6 Malay runs), written before the first try. Write in the design how many causes were right. If fewer than half are, the button says "Ideas" instead of "Explain". Commit `feat: explain a problem and copy it for a coding assistant`
+- [x] Failing tests: borders cannot be closed by run text; a planted order in an example does not end up as an instruction; private data is hidden by default; at most 20,000 letters; Ollama off, a wrong answer format and a stop each give a clear message and keep the old suggestion
+- [x] Implement. Then measure honestly with `qwen3.5:4b`: 12 problems with a known cause (6 English, 6 Malay runs), written before the first try. Write in the design how many causes were right. If fewer than half are, the button says "Ideas" instead of "Explain". Commit `feat: explain a problem and copy it for a coding assistant`
 
 ### Task 8: Test again
 
