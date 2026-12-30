@@ -14,6 +14,8 @@ Clearun is a personal toolkit for building better AI agents. It is written from 
 - **Testing:** sets of questions with exact rule checks and a local AI judge, in English and Malay. Run them before and after a change to see what improved, what got worse and why.
 - **Prompts:** change what your agent is told without editing its code, with versions, differences, tests of a draft, a playground and one-click undo.
 - **Security:** 61 attacks in English and Malay against your own agent, with proof for each one that worked, and a guard that stops common attacks.
+- **Watching:** success, speed, cost and tools over time, checks that run by themselves on new runs, and alerts in the app and the browser.
+- **Fixing:** failures grouped into problems, with where each one began, what usually helps, an explanation from a local model, a ready request for your coding assistant, and a retest that proves the fix.
 - **Your data:** one SQLite file on your computer, with backup, import, export, optional deletion of old runs, and optional hiding of private data before it is saved.
 
 ## Start
@@ -109,6 +111,29 @@ In TypeScript they are `guardInput(question)`, `outside(text, { guard: true })` 
 
 **Hiding private data:** in **Settings** you can hide emails, phone numbers, MyKad numbers, card numbers and secret keys before a run is saved. It is off at first, and does not change runs that are already saved.
 
+## Watch your agent
+
+- **Overview** shows success, failed checks, speed, cost and tools over time, with a line where each new version began. Only real runs count, not tests or attacks.
+- **Tests > Checks > Automatic checks** judges new runs by themselves. Choose what percentage of the runs a check looks at. Checks by the local AI wait until nothing else needs it.
+- **Overview > Alerts** has ready rules, such as "Success below 90% in the last hour". An alert appears on every page. Choose **Show notifications in this browser** to also see it while you do something else.
+
+Rules are measured every 30 seconds while Clearun is running, and notifications need an open Clearun page. A rule says nothing when there are too few runs.
+
+## Fix a problem
+
+Try it with the sample agent:
+
+1. Run the sample a few times with `--fault loop`. Within seconds, **Problems** shows "find_order is called again and again", and how many runs have it.
+2. Open it. You see the step where it began, examples, and what usually helps. **Explain** asks a model on your own computer for the likely cause. It needs [Ollama](https://ollama.com).
+3. **Copy for a coding assistant** gives you one text with the problem, the evidence and how to check the fix. Emails, phone, MyKad and card numbers and keys are hidden in it. Names are not, so read it first.
+4. Under **Test again**, enter the command of the sample agent, first with `--fault loop` at the end: the problem stays open. To play the repair, remove `--fault loop` in **Settings** and test again. Every try passes, and the problem is **Fixed**.
+
+A retest asks up to 10 of the failing questions, 3 times each. An empty answer, an error, a missing step or an unsure judge is never counted as proof. If a later real run has the problem, it opens again and says **Came back**.
+
+![A problem in Clearun: where it began, what usually helps, and the result of a retest](docs/images/problem.jpg)
+
+**How good is the explanation?** We tried `qwen3.5:4b` on 12 made-up problems with a known cause, half of them in Malay. It found 10, was half right in one and wrong in one. They were short and clear, so expect less from real ones. It never changes your code.
+
 ## Connect your own agent
 
 Copy one file into your agent's folder: [clearun.py](kits/python/clearun.py) or [clearun.ts](kits/js/clearun.ts). Neither needs any packages.
@@ -155,7 +180,7 @@ Clearun only accepts connections from your own computer. Runs can contain privat
 | 2. Evals | Rule checks, local AI judge, your own ratings, before/after experiments | Done |
 | 3. Prompts | Versions, playground, side-by-side comparison, undo | Done |
 | 4. Security | Attack tests, risk report, input and output guard, private-data masking | Done |
-| 5. Monitoring and fixing | Dashboard, alerts, grouped problems, suggested fixes, retesting | Next |
+| 5. Monitoring and fixing | Dashboard, alerts, grouped problems, suggested fixes, retesting | Done |
 
 ## Development
 

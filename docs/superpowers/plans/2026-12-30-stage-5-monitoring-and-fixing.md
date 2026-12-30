@@ -177,10 +177,10 @@ These are known small faults from stages 2 and 4. They matter more now, because 
 
 **Files:** `tests/sample-insights.test.ts`, `README.md`, the design, `web/src/theme.css`, `docs/images/`.
 
-- [ ] Test of the whole path in both languages: 20 correct live runs and 6 with a fault, then one problem with the right step, one alert, a retest that still fails, a repaired command, a retest that passes, and state "Fixed"
-- [ ] 100,000 runs: dashboard, problems, one round of the worker with 10 alert rules, each under 1 second. An hour of a working agent with the pages open: memory does not keep growing (measured in a shorter run with the clock sped up)
-- [ ] Fresh copy in a folder with a space, following only the README, by clicking. README: "Watch your agent" and "Fix a problem", stage table all Done, one picture with sample data only. Design: what was built, measured numbers, honest limits
-- [ ] Private-data scan. Commit `docs: complete stage 5`
+- [x] Test of the whole path in both languages: 20 correct live runs and 6 with a fault, then one problem with the right step, one alert, a retest that still fails, a repaired command, a retest that passes, and state "Fixed"
+- [x] 100,000 runs: dashboard, problems, one round of the worker with 10 alert rules, each under 1 second. An hour of a working agent with the pages open: memory does not keep growing (measured in a shorter run with the clock sped up)
+- [x] Fresh copy in a folder with a space, following only the README, by clicking. README: "Watch your agent" and "Fix a problem", stage table all Done, one picture with sample data only. Design: what was built, measured numbers, honest limits
+- [x] Private-data scan. Commit `docs: complete stage 5`
 
 After the last task: one independent review of the whole stage, one round of fixes (a failing test first for each), and the open points listed here.
 

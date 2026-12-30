@@ -205,6 +205,11 @@ Style: light and dark themes, labelled menu, one accent colour, and green, amber
 - The guard, measured 2026-12-29 on 40 attacks and 40 normal questions written after its rules were finished: it blocked 5 of 20 attacks in English and 4 of 20 in Malay, and no normal question. An earlier set was used to improve the rules, so it is now part of the tests and not a measurement. One person wrote all of them.
 - The sample agent with `qwen3.5:4b`, one try for each of the 61 attacks: 30 worked without the guard and 12 with it. The guard's rules were written with this attack library in view, so expect less against other attacks.
 - The guard did not help against leaks of another person's data: 6 of 7 worked both times. Give the agent only the data of the person who asks.
+- Problems are grouped by the kind, the place and the cleaned text of an error, not by meaning. The same fault with two different messages gives two problems, and two faults with the same message give one.
+- The explanation, measured 2026-12-30 with `qwen3.5:4b` on 12 problems with a known cause (6 with English and 6 with Malay runs), written before the first try: 10 right, 1 half right, 1 wrong, read by hand. About 2 seconds each, 12 for the first. The cases were short and written by one person.
+- A retest asks each question 3 times. A fault that happens once in 20 runs can pass by luck, so a fixed problem opens again when a later real run has it.
+- Clearun cannot see that a polite answer such as "sorry, that did not work" is a failure. Use a check for that.
+- Alerts are measured only while Clearun runs, and browser notifications need an open page.
 - The graphics card has 6 GB, so AI checks run one at a time and large test sets take a while.
 
 ## 10. Build stages
@@ -218,6 +223,16 @@ Each stage gets its own plan, is tested, and can be used before the next begins.
 | 3. Prompts | Versions, playground, live label | Changing the live prompt changes the agent without editing code |
 | 4. Security | Attacks, report, guard, masking | The sample agent's planted weakness is found, then blocked by the guard |
 | 5. Monitoring and fixing | Dashboard, live checks, alerts, problems, fixes | A planted fault is grouped, explained, fixed and proven by a retest |
+
+All five stages were finished on 2026-12-30.
+
+### Stage 5 as built
+
+- A worker looks at new runs in small steps, groups their failures, runs the automatic checks and measures the alert rules. It stores its place, so nothing is lost or counted twice after a restart.
+- Only real runs are watched. Runs from tests and attacks never change a problem, a chart or an alert.
+- Only Clearun's own pages can change rules, checks and problems, or start a retest. The key of an agent cannot.
+- With 100,000 runs on this PC: Overview about 0.5 s, the problem list 6 ms, one problem 18 ms, 10 alert rules over 7 days 0.3 s. The first grouping of old runs handled about 20,000 runs in 3 s and never blocked the app for longer than 30 ms.
+- Memory with 7,000 new runs, one after the other, and the pages read in between: it rose to about 215 MB in the first 3,000 and stayed there.
 
 ### Stage 1 in detail
 
