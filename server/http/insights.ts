@@ -52,7 +52,7 @@ export function insightRoutes({ db, ai, runner }: { db: DatabaseSync; ai: LocalA
     { method: 'GET', path: /^\/api\/problems\/([^/]+)\/copy$/, handle: ({ params, query }) => ({ text: assistantText(found(gatherEvidence(db, params[0]!, { hide: text(query, 'private') !== 'show' }), 'Problem')) }) },
     { method: 'GET', path: /^\/api\/alerts$/, handle: () => ({ rules: listRules(db), alerts: listAlerts(db) }) },
     { method: 'GET', path: /^\/api\/alerts\/news$/, handle: () => news(db) },
-    { method: 'POST', path: /^\/api\/alerts\/seen$/, pageOnly: true, handle: () => { markAlertsSeen(db); return news(db) } },
+    { method: 'POST', path: /^\/api\/alerts\/seen$/, pageOnly: true, handle: async ({ req }) => { markAlertsSeen(db, ((await readJson(req)) as { ids?: unknown } | null)?.ids); return news(db) } },
     {
       method: 'PUT', path: /^\/api\/alert-rules$/, pageOnly: true,
       handle: async ({ req }) => {

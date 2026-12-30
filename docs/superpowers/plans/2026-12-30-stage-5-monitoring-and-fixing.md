@@ -212,8 +212,8 @@ An independent review found no critical problems. Twelve findings were fixed, wi
 - Half of a private number no longer reaches the text for a coding assistant.
 - The share of a problem is counted over all stored runs of the agent.
 
-These smaller ones are known and still open:
+Three smaller ones were fixed afterwards, also with a failing test first:
 
-- Importing old failures can give one alert for each problem, if the alert rule is older than the runs.
-- An alert rule whose check was removed can be removed, but not turned off.
-- "Mark as seen" also marks an alert that began in the 15 seconds since the page last loaded its news.
+- Imported failures that are older than a day do not start alerts.
+- An alert rule whose check was removed can be turned off.
+- "Mark as seen" marks only the alerts that were on the screen.

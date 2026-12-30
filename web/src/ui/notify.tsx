@@ -71,7 +71,7 @@ export function useNews(): { alerts: News[]; clear: () => Promise<void> } {
   useEffect(() => setCleared(false), [data])
   const clear = async () => {
     setCleared(true)
-    await change('POST', '/api/alerts/seen', {})
+    await change('POST', '/api/alerts/seen', { ids: (data ?? []).map((a) => a.id) })
     reload()
   }
   return { alerts: cleared ? [] : (data ?? []), clear }

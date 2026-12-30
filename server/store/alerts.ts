@@ -26,7 +26,9 @@ export function saveRule(db: DatabaseSync, body: Partial<AlertRule>): AlertRule 
   if (!periods.some(([m]) => m === minutes)) throw new InputError(`The period must be one of these numbers of minutes: ${periods.map(([m]) => m).join(', ')}.`)
   if (typeof minRuns !== 'number' || !Number.isInteger(minRuns) || minRuns < 1 || minRuns > 10_000) throw new InputError('The least number of runs must be a whole number from 1 to 10000.')
   const checkId = metric === 'failed_check' && given.check_id ? String(given.check_id) : null
-  if (checkId && !db.prepare('select 1 from checks where id = ? and archived = 0').get(checkId)) throw new InputError('This check no longer exists.')
+  // The check of an existing rule may be gone. The rule can still be changed or turned off.
+  const isSame = id !== undefined && db.prepare('select 1 from alert_rules where id = ? and check_id = ?').get(String(id), checkId) !== undefined
+  if (checkId && !isSame && !db.prepare('select 1 from checks where id = ? and archived = 0').get(checkId)) throw new InputError('This check no longer exists.')
   const row = { id: id === undefined ? randomUUID() : String(id), agent, metric, check_id: checkId, bound, minutes, min_runs: minRuns, active: Number(active), created_us: now() } as Record<string, string | number | null>
   return transaction(db, () => {
     if (id !== undefined) {
@@ -61,7 +63,11 @@ export const listAlerts = (db: DatabaseSync): Alert[] =>
 export const news = (db: DatabaseSync): Omit<Alert, 'problem_title'>[] =>
   db.prepare(`select ${columns} from alerts a where a.seen = 0 order by a.started_us desc, a.rowid desc limit 20`).all().map(toAlert)
 
-export const markAlertsSeen = (db: DatabaseSync) => void db.prepare('update alerts set seen = 1 where seen = 0').run()
+/** Only those that were on the screen: another one may have begun since. */
+export function markAlertsSeen(db: DatabaseSync, ids: unknown): void {
+  if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) throw new InputError('Send the ids of the alerts that were seen.')
+  db.prepare('update alerts set seen = 1 where id in (select value from json_each(?))').run(JSON.stringify(ids))
+}
 
 export const openAlert = (db: DatabaseSync, ruleId: string): string | null => (db.prepare('select id from alerts where rule_id = ? and ended_us is null').get(ruleId)?.id as string | undefined) ?? null
 
@@ -70,13 +76,16 @@ export const startAlert = (db: DatabaseSync, rule: AlertRule, sentence: string, 
 export const updateAlert = (db: DatabaseSync, id: string, { value, runs }: { value: number; runs: number }) => void db.prepare('update alerts set value = ?, runs = ? where id = ?').run(value, runs, id)
 export const endAlert = (db: DatabaseSync, id: string, nowUs: number) => void db.prepare('update alerts set ended_us = ? where id = ?').run(nowUs, id)
 
+/** Older failures come from an import, and are not news. */
+const NEWS_US = 24 * 3_600_000_000
+
 /** One alert for each problem that began, or came back, after the rule was made. It ends when the problem is no longer open. */
 export function findNewProblems(db: DatabaseSync, rule: AlertRule, nowUs: number): void {
   transaction(db, () => {
     db.prepare("update alerts set ended_us = ? where rule_id = ? and ended_us is null and problem_id not in (select id from problems where state = 'open' and exists(select 1 from run_problems where problem_id = problems.id))").run(nowUs, rule.id)
     const fresh = db.prepare(`select id from (
         select id, max(coalesce(back_us, 0), coalesce(began_us, 0)) as at_us from problems where state = 'open' and exists(select 1 from run_problems where problem_id = problems.id) and agent = coalesce(:agent, agent)) p
-      where at_us >= :since and not exists(select 1 from alerts where rule_id = :rule and problem_id = p.id and (ended_us is null or started_us >= p.at_us))`).all({ agent: rule.agent, since: rule.created_us, rule: rule.id })
+      where at_us >= :since and not exists(select 1 from alerts where rule_id = :rule and problem_id = p.id and (ended_us is null or started_us >= p.at_us))`).all({ agent: rule.agent, since: Math.max(rule.created_us, nowUs - NEWS_US), rule: rule.id })
     for (const { id } of fresh) startAlert(db, rule, rule.sentence, { value: 1, runs: 1 }, nowUs, id as string)
   })
 }

@@ -6,7 +6,7 @@ import { sentenceOf } from '../server/insights/sentence.ts'
 import type { LocalAi } from '../server/local-ai/ollama.ts'
 import { deleteRule, listAlerts, listRules, markAlertsSeen, news, saveRule } from '../server/store/alerts.ts'
 import { openDb } from '../server/store/db.ts'
-import { saveCheck, saveResults } from '../server/store/evals.ts'
+import { archiveCheck, saveCheck, saveResults } from '../server/store/evals.ts'
 import { listProblems, setProblemState } from '../server/store/problems.ts'
 import { deleteRuns } from '../server/store/transfer.ts'
 import { saveBatch } from '../server/store/write.ts'
@@ -169,7 +169,7 @@ test('seen alerts leave the news, and an ended one stays until it is seen', () =
   look()
   const [one] = news(db)
   assert.equal(one!.ended_us !== null, true)
-  markAlertsSeen(db)
+  markAlertsSeen(db, [one!.id])
   assert.deepEqual(news(db), [])
   assert.equal(listAlerts(db).length, 1)
 })
@@ -210,7 +210,7 @@ test('addresses', async (t) => {
   assert.equal((await call('GET', '/api/alerts/news')).body.length, 2, 'both rules, and a new one is measured at once')
   await call('DELETE', `/api/alert-rules/${(await call('GET', '/api/alerts')).body.rules[1].id}`, {})
   assert.equal((await call('POST', '/api/alerts/seen', {}, key)).status, 403)
-  assert.equal((await call('POST', '/api/alerts/seen', {})).status, 200)
+  assert.equal((await call('POST', '/api/alerts/seen', { ids: [] })).status, 200)
   assert.equal((await call('DELETE', `/api/alert-rules/${id}`, {}, key)).status, 403)
   assert.equal((await call('DELETE', `/api/alert-rules/${id}`, {})).status, 200)
   assert.equal((await call('DELETE', `/api/alert-rules/${id}`, {})).status, 404)
@@ -245,4 +245,38 @@ test('an alert ends when its problem has no runs any more', async () => {
   clock.now += HOUR
   await save('b')
   assert.deepEqual(look().map(([, over]) => over), [false, true], 'and starts again with a later run')
+})
+
+test('importing old failures is not news', async () => {
+  const { db, clock, look } = setup()
+  const worker = createWorker({ db, ai: {} as LocalAi, now: () => clock.now + 10 * SECOND })
+  saveRule(db, { agent: 'shop', metric: 'new_problem' } as never)
+  db.prepare('update alert_rules set created_us = ?').run(clock.now - 30 * 24 * HOUR)
+  const save = async (error: string, ago: number) => { saveBatch(db, { runs: [{ id: error, agent: 'shop', status: 'error', error, start_us: clock.now - ago, end_us: clock.now - ago + 1 }], steps: [] }, clock.now); await worker.round() }
+  for (const error of ['one', 'two', 'three']) await save(error, 20 * 24 * HOUR)
+  assert.deepEqual(look(), [])
+  await save('today', HOUR)
+  assert.equal(look().length, 1)
+})
+
+test('a rule whose check was removed can still be turned off', () => {
+  const { db, rule } = setup()
+  const check = saveCheck(db, { name: 'Facts', kind: 'facts', config: {} })
+  const made = rule({ metric: 'failed_check', check_id: check.id })
+  archiveCheck(db, check.id)
+  assert.equal(saveRule(db, { ...made, active: false }).active, false)
+  assert.throws(() => rule({ metric: 'failed_check', check_id: check.id }), /no longer/)
+})
+
+test('only the alerts that were shown are marked as seen', () => {
+  const { db, add, rule, look } = setup()
+  rule()
+  add(0, 5, {}, { status: 'error' })
+  look()
+  const shown = news(db).map((a) => a.id)
+  rule({ metric: 'tool_errors', bound: 1 })
+  look()
+  markAlertsSeen(db, shown)
+  assert.deepEqual(news(db).map((a) => a.sentence.slice(0, 11)), ['Tool errors'])
+  assert.throws(() => markAlertsSeen(db, 'all' as never), /ids/)
 })
