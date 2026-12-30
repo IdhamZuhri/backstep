@@ -151,6 +151,17 @@ export interface AgentInfo {
   versions: string[]
 }
 
+/** A check that new runs of an agent get by themselves. */
+export interface LiveCheck {
+  agent: string
+  check_id: string
+  check_name: string
+  percent: number
+  since_us: number
+  /** Runs that were left out because the local AI could not keep up. */
+  skipped: number
+}
+
 /** What is hidden before runs are saved. */
 export interface HideSetting {
   kinds: PrivateKind[]

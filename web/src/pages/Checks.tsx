@@ -4,6 +4,7 @@ import { kinds, type Check } from '../../../server/checks/types.ts'
 import type { JudgeAccuracy } from '../../../server/types.ts'
 import { change, useData } from '../api.ts'
 import { CheckForm } from '../evals/CheckForm.tsx'
+import { LiveChecks } from '../evals/LiveChecks.tsx'
 import { aiProblem, useAi } from '../evals/shared.tsx'
 import { Confirm, useAction } from '../ui/form.tsx'
 import { Link } from '../router.tsx'
@@ -61,6 +62,7 @@ export function Checks() {
           })}
         </ul>
       )}
+      {checks && checks.length > 0 && <LiveChecks checks={checks} />}
     </>
   )
 }

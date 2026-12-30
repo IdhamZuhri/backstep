@@ -69,6 +69,7 @@ export function archiveCheck(db: DatabaseSync, id: string): boolean {
   return transaction(db, () => {
     db.prepare(`update test_sets set check_ids = (select json_group_array(value) from json_each(check_ids) where value <> :id)
       where exists(select 1 from json_each(check_ids) where value = :id)`).run({ id })
+    for (const table of ['live_checks', 'live_waiting']) db.prepare(`delete from ${table} where check_id = ?`).run(id)
     return db.prepare('update checks set archived = 1 where id = ? and archived = 0').run(id).changes > 0
   })
 }
@@ -189,6 +190,9 @@ export function importTestSet(db: DatabaseSync, body: unknown): TestSet {
 
 // --- Results and your own judgement ---
 
+/** A new result or rating can show a problem. */
+const lookAgain = (db: DatabaseSync, runId: string) => void db.prepare("insert or ignore into unseen(run_id) select id from runs where id = ? and source = 'live'").run(runId)
+
 export function saveResults(db: DatabaseSync, runId: string, results: { check: Check; outcome: Outcome }[]): void {
   const save = db.prepare(`
     insert into results(run_id, check_id, check_version, check_name, kind, verdict, reason, score, judged_by, created_us)
@@ -205,6 +209,7 @@ export function saveResults(db: DatabaseSync, runId: string, results: { check: C
         reason: outcome.reason, score: outcome.score ?? null, judged_by: outcome.judged_by, created_us: now(),
       })
     }
+    if (results.length) lookAgain(db, runId)
   })
 }
 
@@ -248,6 +253,7 @@ export function saveRating(db: DatabaseSync, body: Omit<Rating, 'updated_us'>): 
   if (typeof note !== 'string' || typeof corrected !== 'string' || note.length + corrected.length > MAX_TEXT) throw new InputError('The note and corrected answer must be text, up to 1 MB.')
   if (!db.prepare('select 1 from runs where id = ?').get(String(runId))) throw new InputError('This run no longer exists.')
   db.prepare('insert or replace into ratings(run_id, thumb, note, corrected, updated_us) values(?, ?, ?, ?, ?)').run(String(runId), thumb, note, corrected, now())
+  lookAgain(db, String(runId))
   return readRating(db, String(runId))!
 }
 

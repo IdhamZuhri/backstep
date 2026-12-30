@@ -118,3 +118,10 @@ test('judging and free answers share one queue, and leaving it takes no time', a
   assert.equal((await third).text, '{"said":"tiga"}')
   assert.deepEqual(asked.map((a) => a.messages[1]!.content), ['hang', 'tiga'])
 })
+
+test('work in the background goes last', async () => {
+  const local = ai()
+  const quiet = [1, 2].map((n) => local.ask({ ...request(`quiet ${n}`), background: true }))
+  await Promise.all([...quiet, local.ask(request('person')), local.chat(chat('also a person'))])
+  assert.deepEqual(asked.map((a) => a.messages[1]!.content), ['quiet 1', 'person', 'also a person', 'quiet 2'])
+})

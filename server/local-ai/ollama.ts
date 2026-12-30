@@ -2,6 +2,8 @@
 export class LocalAiError extends Error {}
 
 export interface AiRequest {
+  /** Waits until nobody else needs the local AI. */
+  background?: boolean
   system: string
   user: string
   /** The JSON shape the answer must have. */
@@ -68,7 +70,9 @@ interface Answer {
 }
 
 export function createLocalAi({ url, model, firstMs = 120_000, laterMs = 60_000 }: Options): LocalAi {
-  let last: Promise<unknown> = Promise.resolve()
+  const soon: (() => Promise<void>)[] = []
+  const later: (() => Promise<void>)[] = []
+  let busy = false
   let waiting = 0
   let warm = { model: '', until: 0 }
 
@@ -98,15 +102,22 @@ export function createLocalAi({ url, model, firstMs = 120_000, laterMs = 60_000 
     return body
   }
 
+  async function next(): Promise<void> {
+    if (busy) return
+    busy = true
+    for (let job; (job = soon.shift() ?? later.shift()); ) await job()
+    busy = false
+  }
+
   /** One at a time, because the graphics card has room for one job. Someone who stops waiting is free at once. */
-  async function inTurn<T>(letters: number, work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  async function inTurn<T>(letters: number, work: () => Promise<T>, signal?: AbortSignal, background = false): Promise<T> {
     if (letters > MAX_LETTERS) throw new LocalAiError(TOO_LONG)
     waiting++
-    const mine = last.then(() => {
-      if (signal?.aborted) throw new LocalAiError(STOPPED)
-      return work()
-    })
-    last = mine.catch(() => {})
+    const mine = new Promise<T>((done, fail) => (background ? later : soon).push(async () => {
+      if (signal?.aborted) return fail(new LocalAiError(STOPPED))
+      await work().then(done, fail)
+    }))
+    void next()
     let leave = () => {}
     const stopped = new Promise<never>((_, reject) => (leave = () => reject(new LocalAiError(STOPPED))))
     signal?.addEventListener('abort', leave)
@@ -119,14 +130,14 @@ export function createLocalAi({ url, model, firstMs = 120_000, laterMs = 60_000 
   }
 
   return {
-    ask: <T>({ system, user, schema, maxTokens = 300 }: AiRequest, signal?: AbortSignal) => inTurn(system.length + user.length, async () => {
+    ask: <T>({ system, user, schema, maxTokens = 300, background }: AiRequest, signal?: AbortSignal) => inTurn(system.length + user.length, async () => {
       const body = await send(model(), system, user, { format: schema, options: { temperature: 0, num_predict: maxTokens } }, signal)
       try {
         return JSON.parse(body.message?.content ?? '') as T
       } catch {
         throw new LocalAiError('The answer of the local AI could not be read.')
       }
-    }, signal),
+    }, signal, background),
     chat: ({ model: name, system, user, temperature, maxTokens }, signal) => inTurn(system.length + user.length, async () => {
       const start = performance.now()
       const body = await send(name, system, user, { options: { temperature, num_predict: maxTokens } }, signal)

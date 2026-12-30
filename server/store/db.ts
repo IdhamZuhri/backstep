@@ -107,9 +107,25 @@ export const migrations = [
   `,
   // The dashboard reads the tools of every run, without their long inputs and outputs.
   "create index steps_tools on steps(run_id, name, status, start_us, end_us) where type in ('tool', 'search')",
+  // Every real run that is new or has changed is noted in unseen, until the worker has looked at it.
+  `
+  create table live_checks(agent text not null, check_id text not null, percent integer not null, since_us integer not null, skipped integer not null default 0, primary key(agent, check_id));
+  create table live_waiting(num integer primary key, run_id text not null, check_id text not null, unique(run_id, check_id));
+  create table unseen(num integer primary key, run_id text not null unique);
+  -- "insert or ignore" does not work here, because the statement that starts a trigger decides what happens with duplicates.
+  create trigger run_added after insert on runs when new.source = 'live' begin
+    insert into unseen(run_id) select new.id where not exists(select 1 from unseen where run_id = new.id);
+  end;
+  create trigger run_changed after update of updated_us, source on runs begin
+    delete from unseen where run_id = new.id and new.source <> 'live';
+    insert into unseen(run_id) select new.id where new.source = 'live' and not exists(select 1 from unseen where run_id = new.id);
+  end;
+  `,
 ]
 
+/** Inside another transaction, the outer one decides. */
 export function transaction<T>(db: DatabaseSync, work: () => T): T {
+  if (db.isTransaction) return work()
   db.exec('begin immediate')
   try {
     const result = work()

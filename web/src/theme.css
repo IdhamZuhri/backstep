@@ -436,3 +436,6 @@ fieldset.plain { display: contents; }
 .rows details { margin-top: 4px; }
 .rows details .content { margin-bottom: 8px; }
 .table-scroll { overflow-x: auto; }
+.live-form { align-items: end; margin-top: 12px; }
+.card.rows { padding: 4px 16px; margin-bottom: 16px; }
+.live-form + p { margin-top: 12px; }

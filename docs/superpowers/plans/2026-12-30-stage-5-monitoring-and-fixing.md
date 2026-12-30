@@ -95,8 +95,8 @@ These are known small faults from stages 2 and 4. They matter more now, because 
 - A run is taken when it is finished and nothing about it arrived for 3 seconds, or when it counts as interrupted (10 minutes). `looked_at` keeps its `updated_us`; a run that changes later is taken again and its old problems are replaced.
 - Which runs belong to the chosen percentage is decided from the run id with a hash, so it is the same after a restart.
 - Checks apply to runs that started after the check was turned on. At most 50 runs wait for the local model; older ones are left out, and the page says how many.
-- [ ] Failing tests: 20 percent of 1,000 runs is 150 to 250 and the same ones twice; test, attack and older imported runs are never checked; late steps change the result; a run sent twice is taken once; Ollama off gives "Not judged" and does not block rule checks; a check by the owner goes before waiting background checks; one broken run does not stop the others; stop during a round leaves nothing half saved; deleting runs or an agent's check cleans up; upgrade from version 7 keeps all data
-- [ ] Implement, with a section "Check new runs" on the Checks page: agent, check, percentage, and for checks by the local model about how long one takes. Commit `feat: check new runs automatically`
+- [x] Failing tests: 20 percent of 1,000 runs is 150 to 250 and the same ones twice; test, attack and older imported runs are never checked; late steps change the result; a run sent twice is taken once; Ollama off gives "Not judged" and does not block rule checks; a check by the owner goes before waiting background checks; one broken run does not stop the others; stop during a round leaves nothing half saved; deleting runs or an agent's check cleans up; upgrade from version 7 keeps all data
+- [x] Implement, with a section "Check new runs" on the Checks page: agent, check, percentage, and for checks by the local model about how long one takes. Commit `feat: check new runs automatically`
 
 ### Task 4: Find and group problems
 

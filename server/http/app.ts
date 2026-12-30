@@ -24,6 +24,8 @@ import { createAttacker, type Attacker } from '../security/runner.ts'
 import { HttpError, readBody, readJson } from './body.ts'
 import { evalRoutes } from './evals.ts'
 import { promptRoutes } from './prompts.ts'
+import { createWorker, type Worker } from '../insights/worker.ts'
+import { insightRoutes } from './insights.ts'
 import { securityRoutes } from './security.ts'
 import { choice, fileTime, found, number, text, type Route } from './route.ts'
 import { serveFile } from './static.ts'
@@ -40,8 +42,8 @@ export interface AppDeps {
   traceWaitMs?: number
 }
 
-/** `stopTests` ends every agent that was started for a test. */
-export type App = Server & { stopTests: () => Promise<void> }
+/** `stopTests` ends every agent that was started for a test. `worker` looks at new runs once it is started. */
+export type App = Server & { stopTests: () => Promise<void>; worker: Worker }
 
 const localNames = new Set(['127.0.0.1', 'localhost', '[::1]'])
 
@@ -105,6 +107,7 @@ function routes(deps: AppDeps, ai: LocalAi, runner: Runner, attacker: Attacker):
     ...evalRoutes({ db, ai, runner }),
     ...promptRoutes({ db, ai }),
     ...securityRoutes({ db, attacker }),
+    ...insightRoutes({ db }),
     { method: 'GET', path: /^\/api\/health$/, handle: () => ({ ok: true, version: packageInfo.version }) },
     {
       method: 'POST', path: /^\/api\/ingest$/, needsKey: true,
@@ -268,5 +271,5 @@ export function createApp(deps: AppDeps): App {
       sendJson(res, known?.status ?? 500, { error: known?.message ?? 'Something went wrong. See the Clearun window for details.' })
     })
   })
-  return Object.assign(server, { stopTests: async () => void (await Promise.all([runner.stopAll(), attacker.stopAll()])) })
+  return Object.assign(server, { worker: createWorker({ db, ai }), stopTests: async () => void (await Promise.all([runner.stopAll(), attacker.stopAll()])) })
 }
