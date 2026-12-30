@@ -112,6 +112,15 @@ export interface CompareRow {
   change: 'same' | 'changed' | 'added' | 'removed'
 }
 
+export interface OverviewPart {
+  ok: number
+  error: number
+  median_ms: number | null
+  p95_ms: number | null
+  cost: number | null
+  checked: number
+  failed_checks: number
+}
 export interface Overview {
   total: number
   ok: number
@@ -122,8 +131,17 @@ export interface Overview {
   cost: number | null
   /** Runs that used tokens but have no known price. */
   unknown_cost: number
-  buckets: { start_us: number; ok: number; error: number }[]
-  versions: { version: string | null; total: number; ok: number }[]
+  /** Runs that stopped without an end. They count as neither success nor failure. */
+  interrupted: number
+  /** Runs with at least one check that gave a clear answer, and those where one failed. */
+  checked: number
+  failed_checks: number
+  tool_calls: number
+  tool_errors: number
+  /** `versions` are those that were used for the first time in this part. */
+  buckets: (OverviewPart & { start_us: number; tokens: number; versions: string[] })[]
+  versions: (OverviewPart & { version: string | null; total: number })[]
+  tools: { name: string; calls: number; errors: number; median_ms: number | null }[]
 }
 
 export interface AgentInfo {

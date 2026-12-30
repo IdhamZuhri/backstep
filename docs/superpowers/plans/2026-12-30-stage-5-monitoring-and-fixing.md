@@ -82,9 +82,9 @@ These are known small faults from stages 2 and 4. They matter more now, because 
 
 **Produces:** `overview(db, { agent, version, from_us, to_us }): Overview`. New in `Overview`: `checked: number` and `failed_checks: number` (runs with at least one judged check, and with at least one failed one), `tool_calls`, `tool_errors`, `interrupted`; each bucket also has `median_ms`, `p95_ms`, `cost`, `tokens`, `failed_checks`, and `versions: string[]` that were seen first in it; each version has `median_ms`, `p95_ms`, `cost`, `failed_checks`; `tools: { name, calls, errors, median_ms }[]` (at most 20, most errors first).
 
-- [ ] Failing tests with a small set of runs whose numbers are worked out by hand, among them: test and attack runs are left out; a run without a known price does not count as 0; a bucket without runs has `null` times, not 0; an interrupted run is not a success and not a failure; filter by version; times are of finished runs only
-- [ ] Failing test: 100,000 runs with 300,000 steps in under 1 second
-- [ ] Implement. The page shows five numbers at the top (Success, Failed checks, Typical time, Slowest 5%, Cost), charts for success, time and cost with new versions marked, and tables of versions and tools. Each number links to the matching runs. Read the `dataviz` skill before drawing; flat style, a table view for every chart, no thin arrows. Commit `feat: dashboard with checks, speed, cost and tools`
+- [x] Failing tests with a small set of runs whose numbers are worked out by hand, among them: test and attack runs are left out; a run without a known price does not count as 0; a bucket without runs has `null` times, not 0; an interrupted run is not a success and not a failure; filter by version; times are of finished runs only
+- [x] Failing test: 100,000 runs with 300,000 steps in under 1 second
+- [x] Implement. The page shows five numbers at the top (Success, Failed checks, Typical time, Slowest 5%, Cost), charts for success, time and cost with new versions marked, and tables of versions and tools. Each number links to the matching runs. Read the `dataviz` skill before drawing; flat style, a table view for every chart, no thin arrows. Commit `feat: dashboard with checks, speed, cost and tools`
 
 ### Task 3: Watch new runs
 

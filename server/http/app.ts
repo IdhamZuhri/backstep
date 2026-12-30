@@ -10,7 +10,8 @@ import { createLocalAi, type LocalAi } from '../local-ai/ollama.ts'
 import { InputError, parseNative } from '../ingest/native.ts'
 import { readOtlpJson, spansToBatch, type OtlpSpan } from '../ingest/otlp.ts'
 import { readOtlpProtobuf } from '../ingest/protobuf.ts'
-import { compareRuns, getConversation, getRun, listAgents, listRuns, overview, type RunFilter } from '../store/read.ts'
+import { compareRuns, getConversation, getRun, listAgents, listRuns, type RunFilter } from '../store/read.ts'
+import { overview } from '../store/dashboard.ts'
 import { listResults, readRating } from '../store/evals.ts'
 import { backupTo } from '../store/db.ts'
 import { checkDays, countOldRuns, deleteOldRuns, readJudgeModel, readKeepDays, readPrices, saveJudgeModel, saveKeepDays, savePrices } from '../store/settings.ts'
@@ -137,7 +138,7 @@ function routes(deps: AppDeps, ai: LocalAi, runner: Runner, attacker: Attacker):
       method: 'GET', path: /^\/api\/overview$/,
       handle: ({ query }) => {
         const range = { from_us: number(query, 'from_us') ?? 0, to_us: number(query, 'to_us') ?? Date.now() * 1000 }
-        return overview(db, { ...range, ...present({ agent: text(query, 'agent') }) })
+        return overview(db, { ...range, ...present({ agent: text(query, 'agent'), version: text(query, 'version') }) })
       },
     },
     {

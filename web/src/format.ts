@@ -38,6 +38,8 @@ export const percent = (part: number, whole: number) => {
 export const rate = (value: number | null) => (value === null ? UNKNOWN : percent(value, 1))
 
 export const fullTime = (us: number) => dateTime.format(us / 1000)
+const shortDate = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' })
+export const shortDay = (us: number) => shortDate.format(us / 1000)
 export const shortTime = (us: number) => dayTime.format(us / 1000)
 
 export function ago(us: number, now = Date.now()): string {

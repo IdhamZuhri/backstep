@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { openDb } from '../server/store/db.ts'
-import { compareRuns, getRun, listAgents, listRuns, overview, type RunFilter } from '../server/store/read.ts'
+import { compareRuns, getRun, listAgents, listRuns, type RunFilter } from '../server/store/read.ts'
+import { overview } from '../server/store/dashboard.ts'
 import { deleteRuns, exportRuns, importRuns } from '../server/store/transfer.ts'
 import { saveBatch } from '../server/store/write.ts'
 import type { RunIn, StepIn } from '../server/types.ts'
@@ -111,7 +112,7 @@ test('overview', () => {
   assert.ok(all.buckets.length > 5 && all.buckets.length <= 60)
   assert.equal(all.buckets.reduce((sum, b) => sum + b.ok, 0), 15)
   assert.equal(all.buckets.reduce((sum, b) => sum + b.error, 0), 5)
-  assert.deepEqual(all.versions, [{ version: '2', total: 10, ok: 10 }, { version: '1', total: 10, ok: 5 }])
+  assert.deepEqual(all.versions.map(({ version, total, ok }) => ({ version, total, ok })), [{ version: '2', total: 10, ok: 10 }, { version: '1', total: 10, ok: 5 }])
 
   assert.equal(overview(db, { agent: 'none', from_us: NOW, to_us: NOW + MINUTE }).total, 0)
   assert.equal(overview(db, { agent: 'none', from_us: NOW, to_us: NOW + MINUTE }).cost, null)

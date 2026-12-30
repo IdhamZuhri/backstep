@@ -105,6 +105,8 @@ export const migrations = [
   create table attack_calls(run_id text primary key, report_id text not null, attack_id text, repeat integer not null);
   create index attack_calls_report on attack_calls(report_id);
   `,
+  // The dashboard reads the tools of every run, without their long inputs and outputs.
+  "create index steps_tools on steps(run_id, name, status, start_us, end_us) where type in ('tool', 'search')",
 ]
 
 export function transaction<T>(db: DatabaseSync, work: () => T): T {

@@ -7,7 +7,8 @@ import type { Check } from '../server/checks/types.ts'
 import { compareExperiments } from '../server/runner/score.ts'
 import { openDb, transaction } from '../server/store/db.ts'
 import { getExperiment, getTestSet, judgeAccuracy, listExperiments, listTestSets, saveTestSet } from '../server/store/evals.ts'
-import { listRuns, overview } from '../server/store/read.ts'
+import { listRuns } from '../server/store/read.ts'
+import { overview } from '../server/store/dashboard.ts'
 
 const EXPERIMENTS = 100
 const EXAMPLES = 100

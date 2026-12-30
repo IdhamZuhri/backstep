@@ -1,9 +1,9 @@
 import { readRef } from '../prompts/text.ts'
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
 import { InputError } from '../ingest/native.ts'
-import type { AgentInfo, CompareRow, Overview, RunRow, RunSummary, Source, StepNode, StepRow } from '../types.ts'
+import type { AgentInfo, CompareRow, RunRow, RunSummary, Source, StepNode, StepRow } from '../types.ts'
 
-const INTERRUPTED_AFTER_US = 10 * 60 * 1_000_000
+export const INTERRUPTED_AFTER_US = 10 * 60 * 1_000_000
 
 type Raw = Record<string, unknown>
 
@@ -105,7 +105,7 @@ const sortKeys = { newest: 'start_us', slowest: 'coalesce(end_us - start_us, -1)
 const unspaced = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u
 
 /** Collects SQL conditions together with their values. */
-class Where {
+export class Where {
   readonly parts: string[] = []
   readonly values: SQLInputValue[] = []
 
@@ -220,45 +220,6 @@ export function getConversation(db: DatabaseSync, id: string, agent?: string, no
   const where = new Where().add('conversation_id = ?', id).add('agent = ?', agent)
   const runs = db.prepare(`select * from runs ${where} order by start_us, num limit 500`).all(...where.values)
   return runs.length ? { id, runs: runs.map((run) => toRun(run, nowUs)) } : null
-}
-
-const MINUTE_US = 60_000_000
-const DAY_US = 1440 * MINUTE_US
-const bucketSizes = [1, 5, 15, 60, 180, 720].map((minutes) => minutes * MINUTE_US)
-const MAX_BUCKETS = 60
-
-/** `share` is between 0 and 1. The list must be sorted. */
-function percentile(sorted: number[], share: number): number | null {
-  if (!sorted.length) return null
-  if (share === 0.5 && sorted.length % 2 === 0) return (sorted[sorted.length / 2 - 1]! + sorted[sorted.length / 2]!) / 2
-  return sorted[Math.max(0, Math.ceil(sorted.length * share) - 1)]!
-}
-
-/** Counts real use only, because test runs would hide how the agent really does. */
-export function overview(db: DatabaseSync, filter: { agent?: string; from_us: number; to_us: number }): Overview {
-  const where = new Where().add("source = 'live'").add('start_us >= ?', filter.from_us).add('start_us < ?', filter.to_us).add('agent = ?', filter.agent)
-  const query = (columns: string, rest = '') => db.prepare(`select ${columns} from runs ${where} ${rest}`)
-
-  const sums = query(`count(*) as total, coalesce(sum(status = 'ok'), 0) as ok, coalesce(sum(status = 'error'), 0) as error,
-    coalesce(sum(coalesce(tokens_in, 0) + coalesce(tokens_out, 0)), 0) as tokens, sum(cost) as cost, min(start_us) as first_us,
-    coalesce(sum(cost is null and (tokens_in > 0 or tokens_out > 0)), 0) as unknown_cost`).get(...where.values) as Record<string, number | null>
-  const { first_us, ...totals } = sums
-
-  const times = query("(end_us - start_us) / 1000.0 as ms", "and end_us is not null and status in ('ok', 'error') order by ms")
-    .all(...where.values).map((row) => Math.max(0, row.ms as number))
-
-  // "All time" starts at the first run instead of 1970.
-  const from = filter.from_us || (first_us ?? filter.to_us)
-  const span = Math.max(filter.to_us - from, 1)
-  const size = bucketSizes.find((s) => span / s <= MAX_BUCKETS) ?? Math.ceil(span / MAX_BUCKETS / DAY_US) * DAY_US
-  const buckets = Array.from({ length: Math.ceil(span / size) }, (_, i) => ({ start_us: from + i * size, ok: 0, error: 0 }))
-  const counts = query("cast((start_us - ?) / ? as integer) as bucket, sum(status = 'ok') as ok, sum(status = 'error') as error", 'group by bucket')
-    .all(from, size, ...where.values)
-  for (const row of counts) Object.assign(buckets[row.bucket as number]!, { ok: row.ok, error: row.error })
-
-  const versions = query("version, count(*) as total, sum(status = 'ok') as ok", 'group by version order by max(start_us) desc limit 20')
-    .all(...where.values).map((row) => ({ ...row })) as unknown as Overview['versions']
-  return { ...(totals as unknown as Overview), median_ms: percentile(times, 0.5), p95_ms: percentile(times, 0.95), buckets, versions }
 }
 
 /** Steps match when they have the same name and are the same repeat of it under matching parents. */
