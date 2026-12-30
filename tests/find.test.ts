@@ -48,7 +48,7 @@ test('the step that broke the run is blamed, not one that was handled before', (
   const handled = tool('a', { name: 'read_cache', status: 'error', error: 'cache empty' })
   const broke = tool('b', { status: 'error', error: 'timeout' })
   assert.equal(find({ status: 'error', error: 'TimeoutError: timeout' }, [top({ status: 'error', error: 'timeout' }), handled, broke])[0]!.step_id, 'b')
-  assert.equal(find({ status: 'error', error: 'gave up' }, [top({ status: 'error', error: 'gave up' }), handled, broke])[0]!.step_id, 'b')
+  assert.equal(find({ status: 'error', error: 'gave up' }, [top({ status: 'error', error: 'gave up' }), handled, broke])[0]!.step_id, 'top')
   // The same failure three times: it began with the first.
   const again = ['x', 'y', 'z'].map((id) => tool(id, { status: 'error', error: 'timeout' }))
   assert.equal(find({ status: 'error', error: 'timeout' }, [top({ status: 'error', error: 'timeout' }), ...again])[0]!.step_id, 'x')
@@ -56,7 +56,7 @@ test('the step that broke the run is blamed, not one that was handled before', (
 
 test('models, plain failures and runs that never end', () => {
   const model = (error: string): Step => ['m', { parent_id: 'top', name: 'chat', type: 'model', model: 'qwen3.5:4b', status: 'error', error }]
-  assert.equal(find({ status: 'error', error: 'x' }, [top({ status: 'error' }), model('timeout after 60 seconds')])[0]!.title, 'qwen3.5:4b fails: timeout after # seconds')
+  assert.equal(find({ status: 'error', error: 'Error: timeout after 60 seconds' }, [top({ status: 'error' }), model('timeout after 60 seconds')])[0]!.title, 'qwen3.5:4b fails: timeout after # seconds')
   const [plain] = find({ status: 'error', error: "KeyError: 'nama'" }, [top({ status: 'error', error: "KeyError: 'nama'" }), tool('a')])
   assert.deepEqual([plain!.kind, plain!.title, plain!.step_id], ['run_error', 'Fails: KeyError: #', 'top'])
   assert.deepEqual(find({ status: 'error' }).map((f) => [f.title, f.step_id]), [['Fails without a message', null]])
@@ -92,4 +92,13 @@ test('failed checks and your own judgement', () => {
   const looped = Array.from({ length: 5 }, (_, i) => tool(`${i}`, { input: 1 }))
   assert.deepEqual(find({}, [top(), ...looped], { results: [{ kind: 'no_repeats' }, { check_id: 'c2' }] }).map((f) => f.kind), ['repeat', 'check'])
   assert.equal(find({}, [top(), tool('bad', { status: 'error' })], { results: [{ kind: 'no_errors' }] })[0]!.step_id, 'bad')
+})
+
+test('a tool error that was handled is not blamed for a crash with another message', () => {
+  const handled = tool('a', { status: 'error', error: 'No order 9999' })
+  const crash = (error: string) => find({ status: 'error', error }, [top({ status: 'error', error }), handled])[0]!
+  const [one, two] = [crash("KeyError: 'price'"), crash('ZeroDivisionError')]
+  assert.deepEqual([one.kind, one.title, one.step_id], ['run_error', 'Fails: KeyError: #', 'top'])
+  assert.notEqual(one.signature, two.signature)
+  assert.match(one.detail, /KeyError: 'price'.*find_order.*No order 9999/s)
 })

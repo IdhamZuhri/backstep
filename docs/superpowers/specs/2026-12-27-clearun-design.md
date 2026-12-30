@@ -207,6 +207,7 @@ Style: light and dark themes, labelled menu, one accent colour, and green, amber
 - The guard did not help against leaks of another person's data: 6 of 7 worked both times. Give the agent only the data of the person who asks.
 - Problems are grouped by the kind, the place and the cleaned text of an error, not by meaning. The same fault with two different messages gives two problems, and two faults with the same message give one.
 - The explanation, measured 2026-12-30 with `qwen3.5:4b` on 12 problems with a known cause (6 with English and 6 with Malay runs), written before the first try: 10 right, 1 half right, 1 wrong, read by hand. About 2 seconds each, 12 for the first. The cases were short and written by one person.
+- A retest cannot repeat the earlier messages of a conversation, or private data that was hidden. Then a pass is shown, but the problem is not closed by itself.
 - A retest asks each question 3 times. A fault that happens once in 20 runs can pass by luck, so a fixed problem opens again when a later real run has it.
 - Clearun cannot see that a polite answer such as "sorry, that did not work" is a failure. Use a check for that.
 - Alerts are measured only while Clearun runs, and browser notifications need an open page.
@@ -230,7 +231,7 @@ All five stages were finished on 2026-12-30.
 
 - A worker looks at new runs in small steps, groups their failures, runs the automatic checks and measures the alert rules. It stores its place, so nothing is lost or counted twice after a restart.
 - Only real runs are watched. Runs from tests and attacks never change a problem, a chart or an alert.
-- Only Clearun's own pages can change rules, checks and problems, or start a retest. The key of an agent cannot.
+- Only Clearun's own pages can change rules, checks and problems, or start a retest. The key of an agent cannot, except that it can still send runs, start test sets and set how the agent is reached.
 - With 100,000 runs on this PC: Overview about 0.5 s, the problem list 6 ms, one problem 18 ms, 10 alert rules over 7 days 0.3 s. The first grouping of old runs handled about 20,000 runs in 3 s and never blocked the app for longer than 30 ms.
 - Memory with 7,000 new runs, one after the other, and the pages read in between: it rose to about 215 MB in the first 3,000 and stayed there.
 

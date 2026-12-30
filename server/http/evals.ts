@@ -65,8 +65,8 @@ export function evalRoutes({ db, ai, runner }: EvalDeps): Route[] {
 
     { method: 'GET', path: /^\/api\/checks$/, handle: () => listChecks(db) },
     { method: 'GET', path: /^\/api\/checks\/accuracy$/, handle: () => judgeAccuracy(db) },
-    { method: 'PUT', path: /^\/api\/checks$/, changes: true, handle: async ({ req }) => saveCheck(db, (await readFields(req)) as never) },
-    { method: 'DELETE', path: /^\/api\/checks\/([^/]+)$/, changes: true, handle: ({ params }) => ({ deleted: found(archiveCheck(db, params[0]!) || null, 'Check') }) },
+    { method: 'PUT', path: /^\/api\/checks$/, pageOnly: true, handle: async ({ req }) => saveCheck(db, (await readFields(req)) as never) },
+    { method: 'DELETE', path: /^\/api\/checks\/([^/]+)$/, pageOnly: true, handle: ({ params }) => ({ deleted: found(archiveCheck(db, params[0]!) || null, 'Check') }) },
     {
       method: 'POST', path: /^\/api\/checks\/try$/, changes: true,
       handle: async ({ req }) => {

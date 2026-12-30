@@ -5,7 +5,7 @@ import { runRule } from '../checks/rules.ts'
 import { kinds } from '../checks/types.ts'
 import type { LocalAi } from '../local-ai/ollama.ts'
 import { transaction } from '../store/db.ts'
-import { getCheck, listResults, readRating, saveResults } from '../store/evals.ts'
+import { getCheck, listResults, lookAgain, readRating, saveResults } from '../store/evals.ts'
 import { addWaiting, checksFor, dropWaiting, isJudged, markSeen, nextWaiting, readyRuns, trimWaiting } from '../store/live.ts'
 import { recordProblems } from '../store/problems.ts'
 import { getRun } from '../store/read.ts'
@@ -92,6 +92,7 @@ export function createWorker({ db, ai, everyMs = 2000, quietMs = 3000, now = () 
         // A run that changed meanwhile is looked at again, so this result would be about an old answer.
         const same = db.prepare('select 1 from runs where id = ? and updated_us = ?').get(next.run_id, next.updated_us)
         if (results && same) saveResults(db, next.run_id, results)
+        else if (results) lookAgain(db, next.run_id)
       } catch (error) {
         if (signal.aborted) return
         console.error(`Could not check the run ${next.run_id}.`, error)

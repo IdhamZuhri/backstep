@@ -72,7 +72,7 @@ function TestAgain({ problem, reload }: { problem: ProblemDetail; reload: () => 
         <div className="retest" role="status">
           <p><b className={last.proven ? 'status-ok' : last.failed ? 'status-error' : ''}>{outcome(last)}</b> <span className="muted">{ago(last.started_us)}{last.version && `, version ${last.version}`}{last.prompt && `, prompt ${last.prompt}`}</span></p>
           <p>Before: {last.questions === 1 ? 'this question' : `these ${last.questions} questions`} failed. Now: {last.passed} of {last.total} tries passed{last.failed > 0 && `, ${last.failed} failed`}{last.done - last.passed - last.failed > 0 && `, ${last.done - last.passed - last.failed} unsure`}.</p>
-          {last.status === 'done' && !last.proven && last.passed === last.total && <p>{last.prompt ? `Every try passed. The problem stays open until ${last.prompt} is live and tested, or you mark it as fixed.` : 'Every try passed, but the problem happened in a real run in the meantime.'}</p>}
+          {last.status === 'done' && !last.proven && last.passed === last.total && <p>{last.caveat ? `Every try passed, but this is not proof: ${last.caveat} If you are sure, mark it as fixed.` : last.prompt ? `Every try passed. The problem stays open until ${last.prompt} is live and tested, or you mark it as fixed.` : 'Every try passed, but the problem happened in a real run in the meantime.'}</p>}
           {last.proven && problem.state === 'fixed' && <p className="muted">A problem that happens only sometimes can still return. Then it opens again by itself.</p>}
           <p><Link to={withQuery(`/experiments/${last.experiment_id}`, { before: earlier[0]?.experiment_id })}>{open ? 'Watch the answers' : earlier.length ? 'See the answers, compared with the test before' : 'See the answers'}</Link></p>
         </div>
@@ -130,7 +130,7 @@ export function Problem({ id, missing }: { id: string; missing: ReactNode }) {
           <b>{words[problem.state]}</b>
           {problem.back_us && <span className="status-error">Came back {ago(problem.back_us)}</span>}
           <span>{problem.agent}</span>
-          <span>{plural(problem.runs, 'run')}, {percent(problem.runs, problem.agent_runs)} of all in this time</span>
+          <span>{plural(problem.runs, 'run')}, {percent(problem.runs, problem.agent_runs)} of all runs of this agent</span>
           <span>First in {problem.first_version ? `version ${problem.first_version}` : 'a run without a version'}, {fullTime(problem.first_us)}</span>
         </div>
       </header>

@@ -14,7 +14,7 @@ test('every kind of problem has short advice with the real name in it', () => {
   }
   look(adviceFor({ kind: 'tool_error', signature: 'tool_error|find_order|x', detail: 'boom' }), 'find_order')
   look(adviceFor({ kind: 'model_error', signature: 'model_error|qwen3.5:4b|x', detail: 'boom' }), 'qwen3.5:4b')
-  look(adviceFor({ kind: 'run_error', signature: 'run_error||x', detail: 'KeyError' }), 'KeyError')
+  look(adviceFor({ kind: 'run_error', signature: 'run_error||x', detail: 'KeyError' }), 'an error')
   look(adviceFor({ kind: 'run_error', signature: 'run_error||', detail: '' }), 'without a message')
   look(adviceFor({ kind: 'repeat', signature: 'repeat|find_order', detail: '' }), 'find_order')
   look(adviceFor({ kind: 'interrupted', signature: 'interrupted|chat', detail: '' }), 'chat')

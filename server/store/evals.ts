@@ -192,7 +192,7 @@ export function importTestSet(db: DatabaseSync, body: unknown): TestSet {
 // --- Results and your own judgement ---
 
 /** A new result or rating can show a problem. */
-const lookAgain = (db: DatabaseSync, runId: string) => void db.prepare("insert or ignore into unseen(run_id) select id from runs where id = ? and source = 'live'").run(runId)
+export const lookAgain = (db: DatabaseSync, runId: string) => void db.prepare("insert or ignore into unseen(run_id) select id from runs where id = ? and source = 'live'").run(runId)
 
 export function saveResults(db: DatabaseSync, runId: string, results: { check: Check; outcome: Outcome }[]): void {
   const save = db.prepare(`

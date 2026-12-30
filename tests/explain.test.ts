@@ -137,3 +137,14 @@ test('addresses', async (t) => {
   const off = await call('POST', `/api/problems/${id}/explain`)
   assert.deepEqual([off.status, off.body.error], [503, 'Ollama is not running.'])
 })
+
+test('half of a private number does not slip through where a message is cut', async () => {
+  for (const length of [130, 140, 145, 280, 290]) {
+    const long = `${'a '.repeat(length / 2)}4111 1111 1111 1111 siti.aminah@kedai.my`
+    const db = openDb(':memory:')
+    saveBatch(db, { runs: [{ id: 'r', agent: 'shop', status: 'error', error: long, input: 'Mana?', start_us: START, end_us: START + 1 }], steps: [] }, START)
+    await createWorker({ db, ai: {} as LocalAi }).round()
+    const { id } = listProblems(db, {})[0]!
+    assert.doesNotMatch(assistantText(gatherEvidence(db, id)!), /4111|siti/, `${length}`)
+  }
+})

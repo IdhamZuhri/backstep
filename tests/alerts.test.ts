@@ -8,6 +8,7 @@ import { deleteRule, listAlerts, listRules, markAlertsSeen, news, saveRule } fro
 import { openDb } from '../server/store/db.ts'
 import { saveCheck, saveResults } from '../server/store/evals.ts'
 import { listProblems, setProblemState } from '../server/store/problems.ts'
+import { deleteRuns } from '../server/store/transfer.ts'
 import { saveBatch } from '../server/store/write.ts'
 import type { AlertRule, RunIn, StepIn } from '../server/types.ts'
 import { KEY, send, startApp } from './helpers.ts'
@@ -213,4 +214,35 @@ test('addresses', async (t) => {
   assert.equal((await call('DELETE', `/api/alert-rules/${id}`, {}, key)).status, 403)
   assert.equal((await call('DELETE', `/api/alert-rules/${id}`, {})).status, 200)
   assert.equal((await call('DELETE', `/api/alert-rules/${id}`, {})).status, 404)
+})
+
+test('a problem that goes on for weeks is new only once, also when old runs are deleted', async () => {
+  const { db, clock } = setup()
+  const worker = createWorker({ db, ai: {} as LocalAi, now: () => clock.now + 10 * SECOND })
+  saveRule(db, { agent: 'shop', metric: 'new_problem' } as never)
+  db.prepare('update alert_rules set created_us = ?').run(clock.now - 1)
+  const first = clock.now
+  for (let half = 0; half < 40; half++) {
+    saveBatch(db, { runs: [{ id: `h${half}`, agent: 'shop', version: `1.${half}`, status: 'error', error: 'boom', start_us: clock.now, end_us: clock.now + 1 }], steps: [] }, clock.now)
+    await worker.round()
+    clock.now += 12 * HOUR
+    deleteRuns(db, { before_us: clock.now - 7 * 24 * HOUR })
+  }
+  assert.equal(listAlerts(db).length, 1)
+  const [problem] = listProblems(db, {})
+  assert.deepEqual([problem!.first_us, problem!.first_version], [first, '1.0'], 'it began when it began')
+})
+
+test('an alert ends when its problem has no runs any more', async () => {
+  const { db, clock, look } = setup()
+  const worker = createWorker({ db, ai: {} as LocalAi, now: () => clock.now + 10 * SECOND })
+  saveRule(db, { agent: 'shop', metric: 'new_problem' } as never)
+  db.prepare('update alert_rules set created_us = ?').run(clock.now - 1)
+  const save = async (id: string) => { saveBatch(db, { runs: [{ id, agent: 'shop', status: 'error', error: 'boom', start_us: clock.now, end_us: clock.now + 1 }], steps: [] }, clock.now); await worker.round() }
+  await save('a')
+  deleteRuns(db, { ids: ['a'] })
+  assert.deepEqual(look().map(([, over]) => over), [true])
+  clock.now += HOUR
+  await save('b')
+  assert.deepEqual(look().map(([, over]) => over), [false, true], 'and starts again with a later run')
 })

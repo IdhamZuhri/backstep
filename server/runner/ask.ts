@@ -52,6 +52,7 @@ export function createAsker({ db, key, url }: AskerDeps) {
         const result = 'error' in reply ? { status: 'error' as const, error: reply.error } : { status: run.status === 'running' ? 'ok' as const : (run.status as 'ok'), output: reply.output }
         const { start_us } = db.prepare('select start_us from runs where id = ?').get(runId) as { start_us: number }
         saveBatch(db, { runs: [{ ...base, start_us, ...(run.status === 'running' ? { end_us: ended } : {}), ...result }], steps: [] })
+        if (run.status === 'running' && 'output' in reply) return { ...reply, unended: true }
       }
       return reply
     },

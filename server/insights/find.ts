@@ -71,8 +71,17 @@ function findFailure(run: RunRow, steps: StepNode[]): Found {
   // The deepest steps, because an error travels up from where it began.
   const failed = steps.filter((s) => s.status === 'error' && !s.children.some((c) => c.status === 'error'))
   const isSame = (step: StepNode) => Boolean(step.error && run.error && (run.error.includes(step.error) || step.error.includes(run.error)))
-  // An earlier error with another message was handled. The last one ended the run.
-  const step = failed.find(isSame) ?? failed.at(-1)
+  // An earlier error with another message was handled.
+  const cause = failed.find(isSame)
+  const last = failed.at(-1)
+  // The run ended with a message of its own, so the program broke and not the last tool that failed before.
+  if (!cause && run.error) {
+    const place = steps.filter(isSame).at(-1)
+    const clean = cleanMessage(run.error)
+    const before = last ? ` (before that, ${last.name} failed: ${last.error ?? 'no message'})` : ''
+    return { kind: 'run_error', signature: `run_error||${clean.toLowerCase()}`, title: short(clean ? `Fails: ${clean}` : 'Fails without a message', 160), step_id: place?.id ?? last?.id ?? null, detail: short(short(run.error, 200) + before, 300) }
+  }
+  const step = cause ?? last
   const message = step?.error ?? run.error ?? ''
   const clean = cleanMessage(message)
   const make = (kind: ProblemKind, name: string, start: string): Found => ({

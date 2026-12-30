@@ -147,6 +147,13 @@ export const migrations = [
   create table retests(experiment_id text primary key, problem_id text not null, set_id text not null, proven integer not null default 0);
   create index retests_problem on retests(problem_id);
   `,
+  // When a problem began must stay known after its first runs were deleted. The caveat says why a retest proves nothing by itself.
+  `
+  alter table problems add column began_us integer;
+  alter table problems add column began_version text;
+  update problems set (began_us, began_version) = (select start_us, version from run_problems where problem_id = problems.id order by start_us limit 1);
+  alter table retests add column caveat text;
+  `,
 ]
 
 /** Inside another transaction, the outer one decides. */

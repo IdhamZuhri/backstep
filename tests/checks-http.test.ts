@@ -37,8 +37,10 @@ async function idle() {
 }
 
 test('nothing can be changed from another website or without the key', async () => {
+  // The rule behind an automatic check: an agent must not loosen it.
+  for (const [method, path] of [['PUT', '/api/checks'], ['DELETE', '/api/checks/x']] as const) assert.equal((await call(method, path, {}, { authorization: `Bearer ${KEY}` })).status, 403, path)
   const routes: [string, string][] = [
-    ['PUT', '/api/checks'], ['DELETE', '/api/checks/x'], ['POST', '/api/checks/try'], ['POST', '/api/runs/check'], ['PUT', '/api/runs/x/rating'], ['PUT', '/api/runs/x/results/y'],
+    ['POST', '/api/checks/try'], ['POST', '/api/runs/check'], ['PUT', '/api/runs/x/rating'], ['PUT', '/api/runs/x/results/y'],
     ['PUT', '/api/test-sets'], ['DELETE', '/api/test-sets/x'], ['POST', '/api/test-sets/x/examples'], ['POST', '/api/test-sets/import'],
   ]
   for (const [method, path] of routes) {

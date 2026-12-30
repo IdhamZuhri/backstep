@@ -128,7 +128,7 @@ Try it with the sample agent:
 3. **Copy for a coding assistant** gives you one text with the problem, the evidence and how to check the fix. Emails, phone, MyKad and card numbers and keys are hidden in it. Names are not, so read it first.
 4. Under **Test again**, enter the command of the sample agent, first with `--fault loop` at the end: the problem stays open. To play the repair, remove `--fault loop` in **Settings** and test again. Every try passes, and the problem is **Fixed**.
 
-A retest asks up to 10 of the failing questions, 3 times each. An empty answer, an error, a missing step or an unsure judge is never counted as proof. If a later real run has the problem, it opens again and says **Came back**.
+A retest asks up to 10 of the failing questions, 3 times each. An empty answer, an error, a missing step or an unsure judge is never counted as proof. Questions from the middle of a conversation, or with hidden private data in them, are asked too, but they are not the same as in real use, so then you decide yourself with **Mark as fixed**. If a later real run has the problem, it opens again and says **Came back**.
 
 ![A problem in Clearun: where it began, what usually helps, and the result of a retest](docs/images/problem.jpg)
 

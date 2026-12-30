@@ -73,10 +73,10 @@ export const endAlert = (db: DatabaseSync, id: string, nowUs: number) => void db
 /** One alert for each problem that began, or came back, after the rule was made. It ends when the problem is no longer open. */
 export function findNewProblems(db: DatabaseSync, rule: AlertRule, nowUs: number): void {
   transaction(db, () => {
-    db.prepare("update alerts set ended_us = ? where rule_id = ? and ended_us is null and problem_id not in (select id from problems where state = 'open')").run(nowUs, rule.id)
+    db.prepare("update alerts set ended_us = ? where rule_id = ? and ended_us is null and problem_id not in (select id from problems where state = 'open' and exists(select 1 from run_problems where problem_id = problems.id))").run(nowUs, rule.id)
     const fresh = db.prepare(`select id from (
-        select id, max(coalesce(back_us, 0), coalesce((select min(start_us) from run_problems where problem_id = problems.id), 0)) as at_us from problems where state = 'open' and agent = coalesce(:agent, agent)) p
-      where at_us >= :since and not exists(select 1 from alerts where rule_id = :rule and problem_id = p.id and started_us >= p.at_us)`).all({ agent: rule.agent, since: rule.created_us, rule: rule.id })
+        select id, max(coalesce(back_us, 0), coalesce(began_us, 0)) as at_us from problems where state = 'open' and exists(select 1 from run_problems where problem_id = problems.id) and agent = coalesce(:agent, agent)) p
+      where at_us >= :since and not exists(select 1 from alerts where rule_id = :rule and problem_id = p.id and (ended_us is null or started_us >= p.at_us))`).all({ agent: rule.agent, since: rule.created_us, rule: rule.id })
     for (const { id } of fresh) startAlert(db, rule, rule.sentence, { value: 1, runs: 1 }, nowUs, id as string)
   })
 }

@@ -16,21 +16,24 @@ const DAY_US = 86_400_000_000
 const HOUR_US = 3_600_000_000
 const MAX_PARTS = 60
 
+/** Without any runs left, it begins anew. */
+const isEarlier = 'began_us is null or excluded.began_us < began_us or not exists(select 1 from run_problems where problem_id = problems.id)'
+
 /** Replaces what was known about this run. */
 export function recordProblems(db: DatabaseSync, run: RunRow, found: Found[]): void {
   db.prepare('delete from run_problems where run_id = ?').run(run.id)
   for (const { kind, signature, title, step_id, detail } of found) {
     // A fixed problem is open again when a run from after the fix has it.
-    const { id } = db.prepare(`insert into problems(id, agent, signature, kind, title) values(:id, :agent, :signature, :kind, :title)
+    const { id } = db.prepare(`insert into problems(id, agent, signature, kind, title, began_us, began_version) values(:id, :agent, :signature, :kind, :title, :start, :version)
       on conflict(agent, signature) do update set title = excluded.title,
+        began_version = iif(${isEarlier}, excluded.began_version, began_version), began_us = iif(${isEarlier}, excluded.began_us, began_us),
         back_us = iif(state = 'fixed' and :start > fixed_us, :start, back_us), state = iif(state = 'fixed' and :start > fixed_us, 'open', state) returning id`)
-      .get({ id: randomUUID(), agent: run.agent, signature, kind, title, start: run.start_us }) as { id: string }
+      .get({ id: randomUUID(), agent: run.agent, signature, kind, title, start: run.start_us, version: run.version }) as { id: string }
     db.prepare('insert or replace into run_problems(problem_id, start_us, run_id, version, step_id, detail) values(?, ?, ?, ?, ?, ?)').run(id, run.start_us, run.id, run.version, step_id, detail)
   }
 }
 
-const select = `select p.id, p.agent, p.kind, p.title, p.state, p.fixed_us, p.back_us, c.runs, c.first_us, c.last_us,
-  (select version from run_problems where problem_id = p.id order by start_us limit 1) as first_version
+const select = `select p.id, p.agent, p.kind, p.title, p.state, p.fixed_us, p.back_us, c.runs, coalesce(p.began_us, c.first_us) as first_us, c.last_us, p.began_version as first_version
   from problems p join (select problem_id, count(*) as runs, min(start_us) as first_us, max(start_us) as last_us from run_problems group by problem_id) c on c.problem_id = p.id`
 
 /** Problems that still have runs, the most common first. */
@@ -45,7 +48,7 @@ export function getProblem(db: DatabaseSync, id: string): ProblemDetail | null {
   const problem = db.prepare(`${select} where p.id = ?`).get(id) as unknown as Problem | undefined
   if (!problem) return null
   const versions = db.prepare('select version, min(start_us) as first_us from run_problems where problem_id = ? and version is not null group by version order by first_us').all(id) as { version: string; first_us: number }[]
-  const { agent_runs } = db.prepare("select count(*) as agent_runs from runs where agent = ? and source = 'live' and start_us between ? and ?").get(problem.agent, problem.first_us, problem.last_us) as { agent_runs: number }
+  const { agent_runs } = db.prepare("select count(*) as agent_runs from runs where agent = ? and source = 'live'").get(problem.agent) as { agent_runs: number }
 
   const seen = new Set<string>()
   const examples: ProblemDetail['examples'] = []
@@ -90,8 +93,8 @@ export function setProblemState(db: DatabaseSync, id: string, state: ProblemStat
 export const readKey = (db: DatabaseSync, id: string) =>
   db.prepare('select agent, kind, title, signature from problems where id = ?').get(id) as Pick<Problem, 'agent' | 'kind' | 'title'> & { signature: string } | undefined
 
-export const addRetest = (db: DatabaseSync, experimentId: string, problemId: string, setId: string) =>
-  void db.prepare('insert into retests(experiment_id, problem_id, set_id) values(?, ?, ?)').run(experimentId, problemId, setId)
+export const addRetest = (db: DatabaseSync, experimentId: string, problemId: string, setId: string, caveat: string | null) =>
+  void db.prepare('insert into retests(experiment_id, problem_id, set_id, caveat) values(?, ?, ?, ?)').run(experimentId, problemId, setId, caveat)
 
 export const retestSet = (db: DatabaseSync, problemId: string) => db.prepare('select set_id from retests where problem_id = ? order by rowid desc limit 1').get(problemId)?.set_id as string | undefined
 
@@ -99,7 +102,7 @@ export const isRetestOpen = (db: DatabaseSync, problemId: string): boolean =>
   db.prepare("select 1 from retests r join experiments e on e.id = r.experiment_id where r.problem_id = ? and e.status in ('waiting', 'running')").get(problemId) !== undefined
 
 const listRetests = (db: DatabaseSync, problemId: string): Retest[] =>
-  db.prepare(`select r.experiment_id, r.proven, e.status, e.started_us, e.version, e.prompt, e.total, e.total / e.repeats as questions, count(i.verdict) as done,
+  db.prepare(`select r.experiment_id, r.proven, r.caveat, e.status, e.started_us, e.version, e.prompt, e.total, e.total / e.repeats as questions, count(i.verdict) as done,
       coalesce(sum(i.verdict = 'pass'), 0) as passed, coalesce(sum(i.verdict = 'fail'), 0) as failed
     from retests r join experiments e on e.id = r.experiment_id left join experiment_items i on i.experiment_id = e.id where r.problem_id = ? group by r.experiment_id order by r.rowid desc limit 10`)
     .all(problemId).map((row) => ({ ...row, proven: row.proven === 1 })) as unknown as Retest[]
@@ -107,7 +110,7 @@ const listRetests = (db: DatabaseSync, problemId: string): Retest[] =>
 /** Closes the problem if every try passed and nothing happened in the meantime. Called when any test has ended. */
 export function finishRetest(db: DatabaseSync, experimentId: string): void {
   transaction(db, () => {
-    const row = db.prepare(`select r.problem_id, e.prompt, e.started_us from retests r join experiments e on e.id = r.experiment_id where e.id = :id and e.status = 'done' and e.total > 0
+    const row = db.prepare(`select r.problem_id, e.prompt, e.started_us from retests r join experiments e on e.id = r.experiment_id where e.id = :id and r.caveat is null and e.status = 'done' and e.total > 0
       and e.total = (select count(*) from experiment_items where experiment_id = :id and verdict = 'pass')
       and not exists(select 1 from run_problems where problem_id = r.problem_id and start_us > e.started_us)`).get({ id: experimentId }) as { problem_id: string; prompt: string | null; started_us: number } | undefined
     if (!row) return

@@ -200,6 +200,8 @@ export interface Retest {
   passed: number
   failed: number
   proven: boolean
+  /** Why passing tries do not close the problem. */
+  caveat: string | null
 }
 
 export interface ProblemDetail extends Problem {
@@ -212,7 +214,7 @@ export interface ProblemDetail extends Problem {
   /** Where it began in the newest example. */
   step: { run_id: string; id: string; name: string; type: string; input: unknown; error: string | null } | null
   versions: string[]
-  /** All runs of the agent between the first and the last of these. */
+  /** All stored runs of the agent. */
   agent_runs: number
   /** The newest ones, each with another question. */
   examples: { run_id: string; step_id: string | null; detail: string; version: string | null; start_us: number; preview: string }[]
@@ -317,7 +319,8 @@ export interface TestSetSummary {
 
 export type Target = { kind: 'address'; url: string } | { kind: 'command'; command: string; folder: string }
 
-export type Reply = { output: unknown } | { error: string }
+/** `unended`: the agent answered, but never reported how its run ended, so Clearun closed it. */
+export type Reply = { output: unknown; unended?: boolean } | { error: string }
 
 export type ItemVerdict = 'pass' | 'fail' | 'unsure'
 

@@ -61,7 +61,7 @@ export function adviceFor({ kind, signature, detail }: About, check: Check | nul
       }
     case 'run_error':
       return {
-        what: detail ? `The agent stopped with: ${detail.slice(0, 150)}.` : 'The agent failed without a message.',
+        what: detail ? 'The program of the agent stopped with an error.' : 'The agent failed without a message.',
         steps: [known ?? (detail ? 'Search your code for this message to find the place.' : 'Record the error in your agent, so that the next failure says more.'), 'Run your agent with the question of an example and look at the full error.', 'Catch the error where it can happen, and give a helpful answer instead.'],
       }
     case 'repeat':

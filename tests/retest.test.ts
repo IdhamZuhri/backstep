@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { createWorker } from '../server/insights/worker.ts'
@@ -89,11 +92,11 @@ test('nothing but a real answer proves a fix', async () => {
     'an agent that is not reached': ({ run_id, input }) => { s.save(run_id, input, { source: 'test', status: 'error', error: 'refused' }, []); return { error: 'Could not reach the agent' } },
     'no steps': ({ run_id, input }) => { s.save(run_id, input, { source: 'test' }, []); return { output: 'Boleh' } },
     'nothing stored': () => ({ output: 'Boleh' }),
-    'a loop instead': ({ run_id, input }) => { s.save(run_id, input, { source: 'test' }, Array.from({ length: 6 }, () => ({ input: { same: 1 } }))); return { output: 'Boleh' } },
+    'a new problem instead': ({ run_id, input }) => { s.save(run_id, input, { source: 'test' }, Array.from({ length: 6 }, () => ({ input: { same: 1 } }))); return { output: 'Boleh' } },
   }
   for (const [name, agent] of Object.entries(cases)) {
     await s.again(id, agent)
-    assert.equal(s.state(id), name === 'a loop instead' ? 'fixed' : 'open', name)
+    assert.equal(s.state(id), 'open', name)
   }
 })
 
@@ -225,4 +228,64 @@ test('addresses', async (t) => {
   const reply = await post(`/api/problems/${id}/retest`, { origin: app.url })
   assert.equal(reply.status, 200, reply.text)
   assert.equal(getExperiment(s.db, JSON.parse(reply.text).experiment_id)!.version, '2')
+})
+
+test('an agent that never reports its end proves nothing, although it answers', async (t) => {
+  const s = setup()
+  // Its last messages are lost: a step has begun, and nobody hears how it or the run ended.
+  const lose = (id: string, input: unknown, over: Partial<RunIn>) => s.save(id, input, { status: 'running', end_us: null, output: null, ...over }, [{ name: 'chat', type: 'model' }])
+  lose('live', 'Mana 1?', { start_us: START })
+  s.db.exec('update runs set updated_us = 1')
+  await s.worker.round()
+  const { id, title } = listProblems(s.db, {})[0]!
+  assert.equal(title, 'Stops during chat')
+
+  const agent = createServer(async (req, res) => {
+    let text = ''
+    for await (const part of req) text += part
+    const { run_id, input } = JSON.parse(text)
+    lose(run_id, input, { source: 'test' })
+    res.setHeader('content-type', 'application/json').end('{"output":"Esok"}')
+  }).listen(0, '127.0.0.1')
+  await once(agent, 'listening')
+  const app = await startApp({ db: s.db, ai: {} as LocalAi, traceWaitMs: 10 })
+  t.after(async () => { await app.stopTests(); await app.close(); agent.close() })
+  saveTarget(s.db, 'shop', { kind: 'address', url: `http://127.0.0.1:${(agent.address() as AddressInfo).port}/` })
+  await send(app.port, 'POST', `/api/problems/${id}/retest`, { origin: app.url, 'content-type': 'application/json' }, '{}')
+  for (let i = 0; i < 400 && getProblem(s.db, id)!.retests[0]!.status !== 'done'; i++) await sleep(10)
+  const { state, retests } = getProblem(s.db, id)!
+  assert.deepEqual([state, retests[0]!.done, retests[0]!.passed], ['open', 3, 0])
+})
+
+test('questions that are not the same as in real use do not close a problem, and the page says why', async () => {
+  const alone = setup()
+  alone.save('first', 'Hai', { conversation_id: 'c', start_us: START - 1000 })
+  const one = await alone.fails(['Dan yang itu?'], { conversation_id: 'c' })
+  await alone.again(one, alone.good)
+  assert.deepEqual([alone.state(one), getProblem(alone.db, one)!.retests[0]!.passed], ['open', 3])
+  assert.match(getProblem(alone.db, one)!.retests[0]!.caveat!, /without/)
+
+  const hidden = setup()
+  const two = await hidden.fails(['My phone is [hidden: phone], where is my order?'])
+  await hidden.again(two, hidden.good)
+  assert.equal(hidden.state(two), 'open')
+  assert.match(getProblem(hidden.db, two)!.retests[0]!.caveat!, /hidden/)
+})
+
+test('a new right answer replaces the old one, and a question that is right after all is dropped', async () => {
+  const s = setup()
+  s.box.ai = () => ({ verdict: 'pass', reason: 'same' })
+  const rate = async (run_id: string, thumb: 'up' | 'down', corrected: string) => { saveRating(s.db, { run_id, thumb, note: '', corrected }); await s.worker.round() }
+  s.save('a', 'Mana 1?', { start_us: START })
+  s.save('b', 'Mana 2?', { start_us: START + 1 })
+  await rate('a', 'down', '60 hari')
+  await rate('b', 'down', '')
+  const { id } = listProblems(s.db, {})[0]!
+  await s.again(id, s.good)
+  assert.equal(s.state(id), 'open')
+  await rate('a', 'down', '30 hari')
+  await rate('b', 'up', '')
+  const e = await s.again(id, s.good)
+  assert.deepEqual([...new Set(e.items.map((i) => `${i.input} ${i.expected}`))], ['Mana 1? 30 hari'])
+  assert.equal(s.state(id), 'fixed')
 })

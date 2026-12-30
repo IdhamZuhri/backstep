@@ -207,3 +207,25 @@ test('addresses', async (t) => {
   assert.equal((await call('DELETE', '/api/live-checks', { agent: 'shop', check_id: check.id })).status, 200)
   assert.equal((await call('DELETE', '/api/live-checks', { agent: 'shop', check_id: check.id })).status, 404)
 })
+
+test('steps that arrive while the AI is judging do not lose the check', async () => {
+  let release = () => {}
+  let first = true
+  const { db, clock, worker, facts, watch, verdicts } = setup(async () => {
+    if (first) { first = false; await new Promise<void>((done) => (release = done)) }
+    return { reason: 'Fine.', verdict: 'pass' }
+  })
+  watch(facts.id)
+  saveBatch(db, { runs: [run('a')], steps: [step('a', '1')] })
+  const busy = worker.round()
+  while (first) await new Promise((done) => setTimeout(done, 1))
+  clock.ahead += 60_000_000
+  await new Promise((done) => setTimeout(done, 5))
+  saveBatch(db, { runs: [run('a')], steps: [step('a', '2')] })
+  void createWorker({ db, ai: { ask: () => new Promise(() => {}) } as unknown as LocalAi, now: () => Date.now() * 1000 + clock.ahead }).round()
+  while (db.prepare('select 1 from unseen').get()) await new Promise((done) => setTimeout(done, 1))
+  release()
+  await busy
+  await worker.round()
+  assert.deepEqual(verdicts('a'), ['Facts pass'])
+})

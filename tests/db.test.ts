@@ -16,7 +16,7 @@ const pragma = (db: DatabaseSync, name: string) =>
 
 test('creates the newest schema version', () => {
   const db = openDb(join(root, 'new.db'))
-  assert.equal(pragma(db, 'user_version'), 12)
+  assert.equal(pragma(db, 'user_version'), 13)
   assert.equal(pragma(db, 'journal_mode'), 'wal')
   db.close()
 })

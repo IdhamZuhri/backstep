@@ -99,6 +99,9 @@ export function createRunner({ db, ai, asker, traceWaitMs = 3000 }: RunnerDeps) 
       if (signal.aborted) return
       const checks = JSON.parse(item.checks as string) as Check[]
       const results = (await judgeRun(db, ai, runId, checks, item.expected === null ? null : JSON.parse(item.expected as string), signal)) ?? []
+      if ('unended' in reply && reply.unended) for (const { check, outcome } of results) {
+        if (check.kind === 'not_again' && outcome.verdict === 'pass') Object.assign(outcome, { verdict: 'not_judged', reason: 'The agent answered, but never reported that its run ended, so nobody can see whether it is repaired.' })
+      }
       if (signal.aborted) return
       saveResults(db, runId, results)
       const run = getRun(db, runId)?.run

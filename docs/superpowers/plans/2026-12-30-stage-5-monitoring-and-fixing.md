@@ -195,3 +195,25 @@ After the last task: one independent review of the whole stage, one round of fix
 - Grouping by meaning with a model. In stage 2, `nomic-embed-text` rated opposite texts as 0.99 alike, so it would put different problems together.
 - Changing the agent's code, or starting it without a press on a button.
 - More than one user, or watching agents on other computers.
+
+## After the final review (2026-12-30)
+
+An independent review found no critical problems. Twelve findings were fixed, with a test that failed first for each one that can be tested without a page:
+
+- An agent that answers but never reports the end of its run is not proven repaired.
+- Questions from the middle of a conversation, or with hidden private data, never close a problem by themselves. The page says why.
+- A failure that turned into another problem is not "Fixed".
+- A retest uses your newest right answer, and drops questions that are right after all.
+- A long problem is announced as new only once, also when old runs are deleted.
+- An alert ends when its problem has no runs any more.
+- A crash is grouped by its own message, and not blamed on a tool error that the agent had handled.
+- Steps that arrive while the local AI is judging no longer lose the check.
+- An agent's key can no longer change or remove checks.
+- Half of a private number no longer reaches the text for a coding assistant.
+- The share of a problem is counted over all stored runs of the agent.
+
+These smaller ones are known and still open:
+
+- Importing old failures can give one alert for each problem, if the alert rule is older than the runs.
+- An alert rule whose check was removed can be removed, but not turned off.
+- "Mark as seen" also marks an alert that began in the 15 seconds since the page last loaded its news.
