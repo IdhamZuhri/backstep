@@ -190,6 +190,38 @@ export interface ProblemDetail extends Problem {
   over_time: { start_us: number; runs: number; versions: string[] }[]
 }
 
+export type Metric = 'success' | 'failed_check' | 'slow' | 'cost' | 'tool_errors' | 'new_problem'
+
+export interface AlertRule {
+  id: string
+  /** null for all agents. */
+  agent: string | null
+  metric: Metric
+  /** null for any check. */
+  check_id: string | null
+  bound: number
+  minutes: number
+  /** With fewer runs than this, nothing is said. */
+  min_runs: number
+  active: boolean
+  created_us: number
+  sentence: string
+}
+
+export interface Alert {
+  id: string
+  rule_id: string
+  /** What was wrong when it started. */
+  sentence: string
+  value: number
+  runs: number
+  started_us: number
+  ended_us: number | null
+  seen: boolean
+  problem_id: string | null
+  problem_title: string | null
+}
+
 /** A check that new runs of an agent get by themselves. */
 export interface LiveCheck {
   agent: string

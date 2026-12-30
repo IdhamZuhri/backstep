@@ -133,6 +133,15 @@ export const migrations = [
   create index run_problems_run on run_problems(run_id);
   insert into unseen(run_id) select id from runs where source = 'live' and id not in (select run_id from unseen) order by start_us;
   `,
+  `
+  create table alert_rules(
+    id text primary key, agent text, metric text not null, check_id text, bound real not null, minutes integer not null, min_runs integer not null, active integer not null default 1, created_us integer not null
+  );
+  create table alerts(
+    id text primary key, rule_id text not null, sentence text not null, value real not null, runs integer not null, started_us integer not null, ended_us integer, seen integer not null default 0, problem_id text
+  );
+  create index alerts_rule on alerts(rule_id, started_us desc);
+  `,
 ]
 
 /** Inside another transaction, the outer one decides. */

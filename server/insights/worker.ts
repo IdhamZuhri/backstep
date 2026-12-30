@@ -9,12 +9,14 @@ import { getCheck, listResults, readRating, saveResults } from '../store/evals.t
 import { addWaiting, checksFor, dropWaiting, isJudged, markSeen, nextWaiting, readyRuns, trimWaiting } from '../store/live.ts'
 import { recordProblems } from '../store/problems.ts'
 import { getRun } from '../store/read.ts'
+import { checkAlerts } from './alerts.ts'
 import { findProblems } from './find.ts'
 
 /** Pages must stay quick, so the worker gives way after this time. */
 const TURN_MS = 60
 const REST_MS = 15
 const BATCH = 50
+const ALERTS_EVERY_MS = 30_000
 
 export interface Worker {
   start(): void
@@ -106,8 +108,17 @@ export function createWorker({ db, ai, everyMs = 2000, quietMs = 3000, now = () 
 
   return {
     start() {
+      let measured = 0
+      const measure = () => {
+        if (measured && performance.now() - measured < ALERTS_EVERY_MS) return
+        measured = performance.now()
+        checkAlerts(db, now())
+      }
       const tick = () => {
-        look().then(() => void judge().catch(report)).catch(report).finally(() => {
+        look().then(() => {
+          void judge().catch(report)
+          measure()
+        }).catch(report).finally(() => {
           if (!signal.aborted) (timer = setTimeout(tick, everyMs)).unref()
         })
       }
@@ -122,6 +133,7 @@ export function createWorker({ db, ai, everyMs = 2000, quietMs = 3000, now = () 
       await look()
       await judge()
       await look()
+      checkAlerts(db, now())
     },
   }
 }

@@ -1,4 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
+import { checkAlerts } from '../insights/alerts.ts'
+import { deleteRule, listAlerts, listRules, markAlertsSeen, news, saveRule } from '../store/alerts.ts'
 import { countWaiting, deleteLiveCheck, listLiveChecks, saveLiveCheck } from '../store/live.ts'
 import { getProblem, listProblems, setProblemState } from '../store/problems.ts'
 import type { ProblemState } from '../types.ts'
@@ -26,6 +28,18 @@ export function insightRoutes({ db }: { db: DatabaseSync }): Route[] {
         return found(getProblem(db, params[0]!), 'Problem')
       },
     },
+    { method: 'GET', path: /^\/api\/alerts$/, handle: () => ({ rules: listRules(db), alerts: listAlerts(db) }) },
+    { method: 'GET', path: /^\/api\/alerts\/news$/, handle: () => news(db) },
+    { method: 'POST', path: /^\/api\/alerts\/seen$/, pageOnly: true, handle: () => { markAlertsSeen(db); return news(db) } },
+    {
+      method: 'PUT', path: /^\/api\/alert-rules$/, pageOnly: true,
+      handle: async ({ req }) => {
+        const rule = saveRule(db, (await readJson(req)) as never)
+        checkAlerts(db, Date.now() * 1000)
+        return rule
+      },
+    },
+    { method: 'DELETE', path: /^\/api\/alert-rules\/([^/]+)$/, pageOnly: true, handle: ({ params }) => ({ deleted: found(deleteRule(db, params[0]!) || null, 'Rule') }) },
     { method: 'GET', path: /^\/api\/live-checks$/, handle: live },
     {
       method: 'PUT', path: /^\/api\/live-checks$/, pageOnly: true,

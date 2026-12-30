@@ -145,8 +145,8 @@ These are known small faults from stages 2 and 4. They matter more now, because 
 - After Clearun was closed, only the present period is measured. Nothing is made up for the time in between.
 - Open alerts are shown on every page as one line with a link, until they are marked as seen, and as a number in the menu.
 - Browser notifications: asked for only after a press on "Show notifications in this browser". They work while a Clearun page is open, also in the background, and only one tab shows each alert. The page says so.
-- [ ] Failing tests with a clock given by the test: start, stay, end; exactly at the bound; 4 runs and then 5; a cost with unknown prices says so; a changed or deleted rule ends its alert; closed for a day; two rules at once; the sentence for every metric
-- [ ] Implement. Offer three ready rules to add with one press, none on by itself. Check notifications in the browser. Commit `feat: alerts in the app and the browser`
+- [x] Failing tests with a clock given by the test: start, stay, end; exactly at the bound; 4 runs and then 5; a cost with unknown prices says so; a changed or deleted rule ends its alert; closed for a day; two rules at once; the sentence for every metric
+- [x] Implement. Offer three ready rules to add with one press, none on by itself. Check notifications in the browser. Commit `feat: alerts in the app and the browser`
 
 ### Task 7: Explain, and copy for a coding assistant
 

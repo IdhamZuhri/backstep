@@ -1,6 +1,7 @@
 import type { AgentInfo, ExperimentSummary, Overview as OverviewData, Problem, RunSummary } from '../../../server/types.ts'
 import { useData, withQuery } from '../api.ts'
 import { ago, cost, count, duration, percent, plural, rate, UNKNOWN } from '../format.ts'
+import { OverviewTabs } from './Alerts.tsx'
 import { problemPath } from './Problems.tsx'
 import { versionName } from './Tests.tsx'
 import { Link, setQuery, useAddress } from '../router.tsx'
@@ -42,6 +43,7 @@ export function Overview({ agents }: { agents: AgentInfo[] | undefined }) {
         <Select label="Period" hideLabel value={range} options={ranges} onChange={(value) => setQuery({ range: value })} />
         </div>
       </header>
+      <OverviewTabs at="/" />
       {error && error.status !== 0 && <Notice kind="error">{error.message}</Notice>}
       {agents?.length === 0 ? <Connect /> : data && (
         <div className={stale ? 'stale' : undefined}>

@@ -449,3 +449,10 @@ fieldset.plain { display: contents; }
 .tabs + .card { margin-top: 16px; }
 .card h3 { margin: 16px 0 8px; font-size: 14px; }
 .card h4 { margin: 8px 0 4px; font-size: 13px; }
+.count { margin-left: auto; min-width: 20px; padding: 0 6px; border-radius: 4px; background: var(--error); color: var(--surface); font-size: 12px; line-height: 20px; text-align: center; }
+.news { justify-content: space-between; align-items: center; flex-wrap: wrap; }
+.news p { margin: 0; flex: 1; min-width: 200px; overflow-wrap: anywhere; }
+.form:has(.rule-fields) { grid-template-columns: minmax(0, 1fr); }
+.rule-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: 12px; margin-bottom: 12px; }
+.ready, .notify { margin-bottom: 16px; align-items: center; }
+.rows p { margin: 2px 0; }

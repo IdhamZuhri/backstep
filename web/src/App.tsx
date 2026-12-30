@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import type { AgentInfo } from '../../server/types.ts'
 import { useData, useOffline, withQuery } from './api.ts'
+import { Alerts } from './pages/Alerts.tsx'
 import { AttackReport } from './pages/AttackReport.tsx'
 import { Checks } from './pages/Checks.tsx'
 import { Compare } from './pages/Compare.tsx'
@@ -21,6 +22,7 @@ import { Tests } from './pages/Tests.tsx'
 import { TestSet } from './pages/TestSet.tsx'
 import { Link, setQuery, useAddress } from './router.tsx'
 import { Icon } from './ui/Icon.tsx'
+import { NewsLine, useNews } from './ui/notify.tsx'
 import { Notice, Select, usePageTitle } from './ui/parts.tsx'
 import { ThemeSwitch } from './ui/theme.tsx'
 
@@ -39,6 +41,7 @@ function decode(part: string): string {
 
 function Page({ path, agents }: { path: string; agents: AgentInfo[] | undefined }) {
   if (path === '/') return <Overview agents={agents} />
+  if (path === '/alerts') return <Alerts agents={agents} />
   if (path === '/runs') return <Runs agents={agents} />
   const [, section, id, ...rest] = path.split('/').map(decode)
   if (section === 'runs' && id && !rest.length) return <Run key={id} id={id} missing={<NotFound />} />
@@ -66,6 +69,7 @@ export function App() {
   const { path, query } = useAddress()
   const offline = useOffline()
   const { data: agents } = useData<AgentInfo[]>('agents', () => '/api/agents')
+  const news = useNews()
   const agent = query.get('agent') ?? ''
   const keep = { agent, range: query.get('range') ?? undefined }
 
@@ -88,7 +92,7 @@ export function App() {
         <ul>
           {menu.map(([to, name, icon]) => (
             <li key={to}>
-              <Link to={withQuery(to, listPage && (to === '/' || to === '/runs' || to === '/problems') ? keep : {})} aria-current={(to === '/' ? path === '/' : path.startsWith(to) || (to === '/runs' && /^\/(compare|conversations)/.test(path)) || (to === '/tests' && path.startsWith('/experiments')) || (to === '/prompts' && path === '/playground')) ? 'page' : undefined}><Icon name={icon} size={18} />{name}</Link>
+              <Link to={withQuery(to, listPage && (to === '/' || to === '/runs' || to === '/problems') ? keep : {})} aria-current={(to === '/' ? path === '/' || path === '/alerts' : path.startsWith(to) || (to === '/runs' && /^\/(compare|conversations)/.test(path)) || (to === '/tests' && path.startsWith('/experiments')) || (to === '/prompts' && path === '/playground')) ? 'page' : undefined}><Icon name={icon} size={18} />{name}{to === '/' && news.alerts.length > 0 && <b className="count"><span className="hidden">, new alerts: </span>{news.alerts.length}</b>}</Link>
             </li>
           ))}
         </ul>
@@ -96,6 +100,7 @@ export function App() {
       </nav>
       <main id="main" tabIndex={-1}>
         {offline && <Notice kind="error">Clearun is not running. Start it with <code>npm start</code>. This page will continue by itself.</Notice>}
+        <NewsLine {...news} />
         <Page path={path} agents={agents} />
       </main>
     </div>
