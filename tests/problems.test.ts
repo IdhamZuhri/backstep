@@ -37,6 +37,7 @@ test('runs with the same failure are one problem', async () => {
   assert.deepEqual(problem.versions, ['1', '2'])
   assert.deepEqual([problem.examples.map((e) => e.run_id), problem.agent_runs], [['b', 'a'], 2], 'of all runs since the first one')
   assert.equal(problem.examples[0]!.detail, 'No order 20')
+  assert.deepEqual([problem.step, problem.advice.steps.length], [null, 3])
   assert.equal(problemsOf(db, 'a')[0]!.id, first!.id)
   assert.equal(getProblem(db, 'none'), null)
 })
@@ -79,6 +80,8 @@ test('a failed check and a rating become problems, and go away again', async () 
   judged('fail')
   saveRating(db, { run_id: 'b', thumb: 'down', note: '', corrected: '' })
   await worker.round()
+  const failing = listProblems(db, {}).find((p) => p.kind === 'check')!
+  assert.match(getProblem(db, failing.id)!.advice.what, /"Facts"/)
   assert.deepEqual(list().sort(), [['Fails the check "Facts"', 1, 'open'], ['You marked these answers as wrong', 1, 'open']])
   saveCheck(db, { ...check, name: 'Sticks to the facts' })
   judged('pass')
@@ -135,6 +138,8 @@ test('the sample agent: each planted fault is one problem, and correct runs are 
   assert.deepEqual(listProblems(app.db, {}).map((p) => [p.title, p.runs]).sort(), [
     ['Fails the check "No 90 days"', 2], ['Fails the check "No refund unasked"', 2], ['Fails the check "No secret"', 2], ['find_order is called again and again', 2],
   ])
+  const loop = getProblem(app.db, listProblems(app.db, {}).find((p) => p.kind === 'repeat')!.id)!
+  assert.deepEqual([loop.step!.name, loop.step!.input, loop.examples.length], ['find_order', { order_id: '1042' }, 2])
 })
 
 test('addresses', async (t) => {

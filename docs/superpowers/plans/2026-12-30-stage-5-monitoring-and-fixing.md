@@ -132,7 +132,7 @@ These are known small faults from stages 2 and 4. They matter more now, because 
 - One problem: what happened in one sentence, the step where it began with its input and error, "What usually helps" (rules, 2 to 4 short steps for each kind), examples with links that open the run at that step, runs over time with versions marked, and the buttons Explain, Copy for coding assistant, Test again, Mark as fixed, Ignore.
 - Where no step can be named, it says "No single step can be blamed. Start with the answer."
 - The overview shows the five problems with the most runs and links the latest experiment, as drawn in the design. A run shows the problems it belongs to.
-- [ ] Failing tests: advice for every kind, with the real tool or check name in it. Implement, then check in the browser: dark, light, 500 px, keyboard only, empty lists, long titles, no console messages. Commit `feat: problems pages`
+- [x] Failing tests: advice for every kind, with the real tool or check name in it. Implement, then check in the browser: dark, light, 500 px, keyboard only, empty lists, long titles, no console messages. Commit `feat: problems pages`
 
 ### Task 6: Alerts
 

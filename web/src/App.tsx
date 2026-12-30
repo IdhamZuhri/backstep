@@ -8,6 +8,8 @@ import { Conversation } from './pages/Conversation.tsx'
 import { Experiment } from './pages/Experiment.tsx'
 import { Overview } from './pages/Overview.tsx'
 import { Playground } from './pages/Playground.tsx'
+import { Problem } from './pages/Problem.tsx'
+import { Problems } from './pages/Problems.tsx'
 import { Prompt } from './pages/Prompt.tsx'
 import { Prompts } from './pages/Prompts.tsx'
 import { Review } from './pages/Review.tsx'
@@ -41,6 +43,8 @@ function Page({ path, agents }: { path: string; agents: AgentInfo[] | undefined 
   const [, section, id, ...rest] = path.split('/').map(decode)
   if (section === 'runs' && id && !rest.length) return <Run key={id} id={id} missing={<NotFound />} />
   if (section === 'conversations' && id && !rest.length) return <Conversation key={id} id={id} missing={<NotFound />} />
+  if (path === '/problems') return <Problems />
+  if (section === 'problems' && id && !rest.length) return <Problem key={id} id={id} missing={<NotFound />} />
   if (path === '/tests') return <Tests agents={agents} />
   if (path === '/tests/checks') return <Checks />
   if (path === '/tests/review') return <Review />
@@ -56,7 +60,7 @@ function Page({ path, agents }: { path: string; agents: AgentInfo[] | undefined 
   return <NotFound />
 }
 
-const menu = [['/', 'Overview', 'overview'], ['/runs', 'Runs', 'runs'], ['/tests', 'Tests', 'tests'], ['/prompts', 'Prompts', 'prompts'], ['/security', 'Security', 'security'], ['/settings', 'Settings', 'settings']] as const
+const menu = [['/', 'Overview', 'overview'], ['/runs', 'Runs', 'runs'], ['/problems', 'Problems', 'problems'], ['/tests', 'Tests', 'tests'], ['/prompts', 'Prompts', 'prompts'], ['/security', 'Security', 'security'], ['/settings', 'Settings', 'settings']] as const
 
 export function App() {
   const { path, query } = useAddress()
@@ -70,7 +74,7 @@ export function App() {
 
   const names = (agents ?? []).map((a) => a.agent)
   if (agent && !names.includes(agent)) names.push(agent)
-  const listPage = path === '/' || path === '/runs'
+  const listPage = path === '/' || path === '/runs' || path === '/problems'
 
   return (
     <div className="shell">
@@ -84,7 +88,7 @@ export function App() {
         <ul>
           {menu.map(([to, name, icon]) => (
             <li key={to}>
-              <Link to={withQuery(to, listPage && (to === '/' || to === '/runs') ? keep : {})} aria-current={(to === '/' ? path === '/' : path.startsWith(to) || (to === '/runs' && /^\/(compare|conversations)/.test(path)) || (to === '/tests' && path.startsWith('/experiments')) || (to === '/prompts' && path === '/playground')) ? 'page' : undefined}><Icon name={icon} size={18} />{name}</Link>
+              <Link to={withQuery(to, listPage && (to === '/' || to === '/runs' || to === '/problems') ? keep : {})} aria-current={(to === '/' ? path === '/' : path.startsWith(to) || (to === '/runs' && /^\/(compare|conversations)/.test(path)) || (to === '/tests' && path.startsWith('/experiments')) || (to === '/prompts' && path === '/playground')) ? 'page' : undefined}><Icon name={icon} size={18} />{name}</Link>
             </li>
           ))}
         </ul>

@@ -1,6 +1,8 @@
-import type { AgentInfo, Overview as OverviewData, RunSummary } from '../../../server/types.ts'
+import type { AgentInfo, ExperimentSummary, Overview as OverviewData, Problem, RunSummary } from '../../../server/types.ts'
 import { useData, withQuery } from '../api.ts'
 import { ago, cost, count, duration, percent, plural, rate, UNKNOWN } from '../format.ts'
+import { problemPath } from './Problems.tsx'
+import { versionName } from './Tests.tsx'
 import { Link, setQuery, useAddress } from '../router.tsx'
 import { Connect } from '../ui/Connect.tsx'
 import { Icon } from '../ui/Icon.tsx'
@@ -20,6 +22,10 @@ export function Overview({ agents }: { agents: AgentInfo[] | undefined }) {
   const { data, error, stale } = useData<OverviewData>(key, () => withQuery('/api/overview', { agent, version, from_us: rangeStart(range) }), 10_000)
   const failures = useData<{ runs: RunSummary[] }>(key, () =>
     withQuery('/api/runs', { agent, version, source: 'live', from_us: rangeStart(range), status: 'error', limit: 5 }))
+  const problems = useData<Problem[]>(`problems ${agent}`, () => withQuery('/api/problems', { agent, state: 'open' })).data
+  const tests = useData<ExperimentSummary[]>('experiments', () => '/api/experiments').data?.filter((e) => e.status === 'done' && e.score.rate !== null && (!agent || e.agent === agent))
+  const latest = tests?.[0]
+  const before = tests?.find((e) => e !== latest && e.set_id === latest?.set_id)
   const linkTo = (extra: Record<string, string | undefined>) => withQuery('/runs', { agent, version, range: query.get('range') ?? undefined, ...extra })
 
   return (
@@ -76,6 +82,36 @@ export function Overview({ agents }: { agents: AgentInfo[] | undefined }) {
                     <LineChart title="Failed checks" buckets={data.buckets} format={rate} lines={[{ name: 'Failed', key: 'key-ok', value: (b) => (b.checked ? b.failed_checks / b.checked : null) }]} />
                   </section>
                 )}
+              </div>
+              <div className="two-columns">
+                <section className="card">
+                  <h2>Top problems</h2>
+                  {problems?.length ? (
+                    <ul className="list">
+                      {problems.slice(0, 5).map((p) => (
+                        <li key={p.id}>
+                          <Link to={problemPath(p.id)}>
+                            <span className="clip"><b>{p.title}</b><span className="muted">{p.first_version ? `Since version ${p.first_version}, last ` : 'Last '}{ago(p.last_us)}</span></span>
+                            <span className="nowrap">{plural(p.runs, 'run')}</span>
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : <p className="muted">No open problems.</p>}
+                  {problems && problems.length > 5 && <p><Link to={withQuery('/problems', { agent })}>See all {count(problems.length)}</Link></p>}
+                </section>
+                <section className="card">
+                  <h2>Latest test</h2>
+                  {latest ? (
+                    <dl className="stats single">
+                      <div>
+                        <dt>{latest.set_name}, {versionName(latest)}</dt><dd>{rate(latest.score.rate)}</dd>
+                        <dd className="muted">{before ? `Before: ${rate(before.score.rate)}, ${versionName(before)}` : 'First test of this set'}</dd>
+                        <dd><Link to={`/experiments/${latest.id}`}>See the test of {ago(latest.started_us)}</Link></dd>
+                      </div>
+                    </dl>
+                  ) : <p className="muted">No tests yet. <Link to="/tests">Make a test set</Link> to compare versions before you use them.</p>}
+                </section>
               </div>
               <div className="two-columns">
                 <section className="card">

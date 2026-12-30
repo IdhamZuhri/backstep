@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import type { Rating, ResultRow, RunRow, StepNode } from '../../../server/types.ts'
+import type { Rating, ResultRow, RunRow, StepNode, ProblemState } from '../../../server/types.ts'
 import { useData, withQuery } from '../api.ts'
 import { PromptLink } from '../prompts/parts.tsx'
 import { ChecksPanel } from '../evals/ChecksPanel.tsx'
 import { RatingForm } from '../evals/Rating.tsx'
 import { between, cost, count, duration, fullTime } from '../format.ts'
+import { problemPath } from './Problems.tsx'
 import { Link, setQuery, useAddress } from '../router.tsx'
 import { Graph } from '../run/Graph.tsx'
 import { brief, flattenTree } from '../run/layout.ts'
@@ -30,7 +31,7 @@ function firstError(steps: StepNode[]): StepNode | undefined {
 export function Run({ id, missing }: { id: string; missing: ReactNode }) {
   const { query } = useAddress()
   const [every, setEvery] = useState(3000)
-  const { data, error, reload } = useData<{ run: RunRow; tree: StepNode[]; results: ResultRow[]; rating: Rating | null }>(id, () => `/api/runs/${encodeURIComponent(id)}`, every)
+  const { data, error, reload } = useData<{ run: RunRow; tree: StepNode[]; results: ResultRow[]; rating: Rating | null; problems: { id: string; title: string; state: ProblemState }[] }>(id, () => `/api/runs/${encodeURIComponent(id)}`, every)
   const run = data?.run
   const tree = data?.tree ?? none
   usePageTitle(run ? titleOf(run) : 'Run')
@@ -91,6 +92,9 @@ export function Run({ id, missing }: { id: string; missing: ReactNode }) {
       </header>
 
       {run.status === 'interrupted' && <Notice>This run stopped sending steps before it finished. The agent may have crashed or been closed.</Notice>}
+      {data.problems.length > 0 && (
+        <p className="run-problems"><span className="muted">{data.problems.length > 1 ? 'Problems:' : 'Problem:'}</span> {data.problems.map((p, i) => <span key={p.id}>{i > 0 && ', '}<Link to={problemPath(p.id)}>{p.title}</Link>{p.state !== 'open' && ` (${p.state})`}</span>)}</p>
+      )}
       {run.error && !problem && <Notice kind="error">{run.error}</Notice>}
 
       <div className={`run-layout view-${view}`}>

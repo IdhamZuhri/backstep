@@ -170,7 +170,17 @@ export interface Problem {
   first_version: string | null
 }
 
+export interface Advice {
+  /** What happened, in one sentence. */
+  what: string
+  /** What usually helps. */
+  steps: string[]
+}
+
 export interface ProblemDetail extends Problem {
+  advice: Advice
+  /** Where it began in the newest example. */
+  step: { run_id: string; id: string; name: string; type: string; input: unknown; error: string | null } | null
   versions: string[]
   /** All runs of the agent between the first and the last of these. */
   agent_runs: number

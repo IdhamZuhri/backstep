@@ -4,6 +4,8 @@ import { shortDay, shortTime, UNKNOWN } from '../format.ts'
 
 export const CHART_HEIGHT = 160
 type Bucket = Overview['buckets'][number]
+/** What every chart over time needs. */
+interface Part { start_us: number; versions: string[] }
 
 /** The smallest round number that fits, so the axis has clean labels. */
 export function niceMax(value: number): number {
@@ -13,7 +15,7 @@ export function niceMax(value: number): number {
 }
 
 /** Where a new version was used for the first time. Names that would touch each other are left to the box and the table. */
-export function VersionMarks({ buckets }: { buckets: Bucket[] }) {
+export function VersionMarks({ buckets }: { buckets: Part[] }) {
   let last = -1
   return buckets.map((b, i) => {
     if (!b.versions.length) return null
@@ -25,16 +27,16 @@ export function VersionMarks({ buckets }: { buckets: Bucket[] }) {
 }
 
 /** Everything the charts share: lines, the box with the numbers, the time below and the table. */
-export function TimeFrame({ title, buckets, top, format, legend, names, values, show, children }: {
-  title: string; buckets: Bucket[]; top: number; format: (value: number) => string; legend: ReactNode
+export function TimeFrame<B extends Part>({ title, buckets, top, format, legend, names, values, show, children }: {
+  title: string; buckets: B[]; top: number; format: (value: number) => string; legend: ReactNode
   /** The columns of the table, and the text for each part of the time. */
-  names: { key: string; name: string }[]; values: (b: Bucket) => string[]; show: (b: Bucket) => boolean; children: ReactNode
+  names: { key: string; name: string }[]; values: (b: B) => string[]; show: (b: B) => boolean; children: ReactNode
 }) {
   const [active, setActive] = useState<number | null>(null)
   const shown = active === null ? undefined : buckets[active]
   const labels = [0, 1, 2, 3].map((i) => Math.round((i * (buckets.length - 1)) / 3)).filter((n, i, all) => all.indexOf(n) === i)
   const onAxis = buckets.length && buckets.at(-1)!.start_us - buckets[0]!.start_us > 3 * 86_400e6 ? shortDay : shortTime
-  const versions = (b: Bucket) => (b.versions.length ? `First use of ${b.versions.join(', ')}` : '')
+  const versions = (b: Part) => (b.versions.length ? `First use of ${b.versions.join(', ')}` : '')
   return (
     <figure className="chart">
       <figcaption><h2>{title}</h2>{legend}</figcaption>
@@ -113,8 +115,8 @@ export function LineChart({ title, buckets, lines, format }: { title: string; bu
 }
 
 /** For amounts that add up, such as cost. */
-export function ColumnChart({ title, buckets, name, value, format }: { title: string; buckets: Bucket[]; name: string; value: (b: Bucket) => number | null; format: (value: number) => string }) {
-  const top = niceMax(Math.max(0, ...buckets.map((b) => value(b) ?? 0)))
+export function ColumnChart<B extends Part>({ title, buckets, name, value, format, least = 0 }: { /** The top of the axis is never below this. */ least?: number; title: string; buckets: B[]; name: string; value: (b: B) => number | null; format: (value: number) => string }) {
+  const top = niceMax(Math.max(least, ...buckets.map((b) => value(b) ?? 0)))
   return (
     <TimeFrame
       title={title} buckets={buckets} top={top} format={format} names={[{ key: 'key-ok', name }]} legend={null} show={(b) => value(b) !== null}

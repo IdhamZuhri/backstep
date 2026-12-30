@@ -439,3 +439,13 @@ fieldset.plain { display: contents; }
 .live-form { align-items: end; margin-top: 12px; }
 .card.rows { padding: 4px 16px; margin-bottom: 16px; }
 .live-form + p { margin-top: 12px; }
+.actions { margin-bottom: 16px; }
+.content.short { max-height: 200px; }
+.steps-list { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
+.stats.single { margin: 0; }
+.stats.single > div { padding: 0; box-shadow: none; }
+.run-problems { margin: 0 0 16px; overflow-wrap: anywhere; }
+.problems .main-cell .muted { display: block; font-weight: 400; }
+.tabs + .card { margin-top: 16px; }
+.card h3 { margin: 16px 0 8px; font-size: 14px; }
+.card h4 { margin: 8px 0 4px; font-size: 13px; }

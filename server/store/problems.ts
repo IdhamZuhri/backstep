@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
+import { adviceFor } from '../insights/advice.ts'
 import type { Found } from '../insights/find.ts'
 import { InputError } from '../ingest/native.ts'
 import type { Problem, ProblemDetail, ProblemState, RunRow } from '../types.ts'
+import { getCheck } from './evals.ts'
 import { previewText } from './read.ts'
 
 const MOST_LISTED = 200
@@ -60,7 +62,14 @@ export function getProblem(db: DatabaseSync, id: string): ProblemDetail | null {
   const parts = Array.from({ length: Math.ceil(span / size) }, (_, i) => ({ start_us: from + i * size, runs: 0, versions: [] as string[] }))
   for (const row of db.prepare('select cast((start_us - ?) / ? as integer) as part, count(*) as runs from run_problems where problem_id = ? group by part').all(from, size, id)) parts[row.part as number]!.runs = row.runs as number
   for (const { version, first_us } of versions) parts[Math.floor((first_us - from) / size)]!.versions.push(version)
-  return { ...problem, versions: versions.map((v) => v.version), agent_runs, examples, over_time: parts }
+
+  const first = examples[0]
+  const row = first?.step_id && db.prepare('select id, run_id, name, type, input, error from steps where run_id = ? and id = ?').get(first.run_id, first.step_id)
+  const step = row ? ({ ...row, input: typeof row.input === 'string' ? JSON.parse(row.input) : null } as ProblemDetail['step']) : null
+  const { signature } = db.prepare('select signature from problems where id = ?').get(id) as { signature: string }
+  const check = problem.kind === 'check' ? getCheck(db, signature.slice('check|'.length)) : null
+  const advice = adviceFor({ kind: problem.kind, signature, detail: first?.detail ?? '' }, check)
+  return { ...problem, advice, step, versions: versions.map((v) => v.version), agent_runs, examples, over_time: parts }
 }
 
 /** Your own decision. A fixed problem opens again by itself when it comes back; an ignored one does not. */
