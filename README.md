@@ -172,6 +172,7 @@ Built with Node.js, TypeScript, SQLite and React. The server and both kits use n
 - [Stage 2 plan](docs/superpowers/plans/2026-12-29-stage-2-evals.md)
 - [Stage 3 plan](docs/superpowers/plans/2026-12-29-stage-3-prompts.md)
 - [Stage 4 plan](docs/superpowers/plans/2026-12-29-stage-4-security.md)
+- [Stage 5 plan](docs/superpowers/plans/2026-12-30-stage-5-monitoring-and-fixing.md)
 - [Research on existing tools](docs/research/agent-tracing-eval/report.md)
 - [How existing tools work inside](docs/research/how-existing-tools-work.md)
 
