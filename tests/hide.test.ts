@@ -36,6 +36,7 @@ test('off until it is turned on, and old runs do not change', async () => {
   assert.deepEqual((await call('GET', '/api/settings')).body.hide, { kinds: [], allow: [] })
   assert.equal((await call('POST', '/api/ingest', batch('old'), withKey)).status, 200)
   for (const hide of [{ kinds: ['name'] }, { kinds: 'email' }, 5, { kinds: ['email'], allow: [''] }]) assert.equal((await call('PUT', '/api/settings', { hide })).status, 400, JSON.stringify(hide))
+  assert.equal((await call('PUT', '/api/settings', { hide: { kinds: all } }, withKey)).status, 403, 'an agent cannot change this with its key')
   assert.equal((await call('PUT', '/api/settings', { hide: { kinds: all, allow: ['help@kedai.my'] } })).status, 200)
   assert.deepEqual((await call('GET', '/api/settings')).body.hide, { kinds: all, allow: ['help@kedai.my'] })
   assert.ok(stored('old').includes(secrets[0]!))

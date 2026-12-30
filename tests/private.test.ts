@@ -19,6 +19,11 @@ test('a card number is found next to other numbers', () => {
   ] as const) assert.equal(hidePrivate(text, privateKinds), shown)
 })
 
+test('numbers with special hyphens and spaces are found', () => {
+  for (const text of ['012\u2011345 6789', '012\u00a0345\u00a06789', '012\u202f345\u202f6789', '+60\u201112\u2010345\u00a06789']) assert.equal(hidePrivate(text, privateKinds), '[hidden: phone]', JSON.stringify(text))
+  assert.equal(hidePrivate('4111\u00a01111\u00a01111\u00a01111 900101\u201114\u20115678', privateKinds), '[hidden: card] [hidden: mykad]')
+})
+
 test('decimal numbers stay as they are', () => {
   for (const text of ['score 0.0312345678', '0.4532015112830366', '4532015112830366.5', '[0.900101145678, -12.0123456789]']) assert.equal(hidePrivate(text, privateKinds), text)
   let seed = 7

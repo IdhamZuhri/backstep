@@ -328,11 +328,11 @@ _PRIVATE = [(kind, re.compile(pattern), check, bool(again)) for kind, pattern, c
     ("key", r"(?<![\w.-])eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+", None),
     ("email", r"(?:(?<![\w.%+-])(?<!\\(?=[nrt]))|(?<=\\[nrt]))[\w.%+-]{1,64}@(?:[^\W_]|-){1,63}(?:\.(?:[^\W_]|-){1,63}){1,5}", None),
     # One card in its usual groups, because an expiry date or other numbers can be next to it.
-    ("card", _N + r"(?:[0-9]{13,19}|[0-9]{4}([ -])[0-9]{4}\1[0-9]{4}\1[0-9]{4}|3[0-9]{3}([ -])[0-9]{6}\2[0-9]{5})" + _R, _is_card, True),
-    ("card", _N + r"[0-9](?:[ -]?[0-9]){12,18}" + _R, _is_card),
-    ("mykad", _N + r"[0-9]{6}(?:-[0-9]{2}-| [0-9]{2} |[0-9]{2})[0-9]{4}" + _R, _is_mykad),
-    ("phone", _N + r"(?:\+?60[ -]?|0)(?:1[0-9][ -]?[0-9]{3,4}[ -]?[0-9]{4}|[3-9][0-9]?[ -]?[0-9]{3,4}[ -]?[0-9]{4})" + _R, None),
-    ("phone", r"(?<![^\W_])\+[1-9](?:[ -]?[0-9]){7,14}" + _R, None),
+    ("card", _N + r"(?:[0-9]{13,19}|[0-9]{4}([ \u00a0\u202f\u2010\u2011-])[0-9]{4}\1[0-9]{4}\1[0-9]{4}|3[0-9]{3}([ \u00a0\u202f\u2010\u2011-])[0-9]{6}\2[0-9]{5})" + _R, _is_card, True),
+    ("card", _N + r"[0-9](?:[ \u00a0\u202f\u2010\u2011-]?[0-9]){12,18}" + _R, _is_card),
+    ("mykad", _N + r"[0-9]{6}(?:[\u2010\u2011-][0-9]{2}[\u2010\u2011-]|[ \u00a0\u202f][0-9]{2}[ \u00a0\u202f]|[0-9]{2})[0-9]{4}" + _R, _is_mykad),
+    ("phone", _N + r"(?:\+?60[ \u00a0\u202f\u2010\u2011-]?|0)(?:1[0-9][ \u00a0\u202f\u2010\u2011-]?[0-9]{3,4}[ \u00a0\u202f\u2010\u2011-]?[0-9]{4}|[3-9][0-9]?[ \u00a0\u202f\u2010\u2011-]?[0-9]{3,4}[ \u00a0\u202f\u2010\u2011-]?[0-9]{4})" + _R, None),
+    ("phone", r"(?<![^\W_])\+[1-9](?:[ \u00a0\u202f\u2010\u2011-]?[0-9]){7,14}" + _R, None),
 )]
 
 
@@ -388,7 +388,7 @@ def _has_secret(text, secret):
         except ValueError:
             pass
     parts = secret.split("-")
-    return len(parts) == 3 and re.search(r"[\s\S]{0,80}?".join(map(re.escape, parts)), text, re.IGNORECASE) is not None
+    return len(parts) == 3 and all(len(bare(part)) >= 3 for part in parts) and re.search(r"[\s\S]{0,80}?".join(map(re.escape, parts)), text, re.IGNORECASE) is not None
 
 
 def guard_output(text, secrets=(), hide=("mykad", "card", "key"), allow=()):

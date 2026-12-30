@@ -345,6 +345,10 @@ const start = '(?:(?<![\\p{L}\\p{N}])|(?<=\\\\[nrt]))'
 // The digits of a decimal number, such as a score, are never a card or a phone.
 const startNumber = `(?<!\\d\\.)${start}`
 const end = '(?![\\p{L}\\p{N}]|\\.[\\d])'
+// Between groups of numbers. AI models also write hyphens and spaces that do not break a line.
+const space = '[ \\u00a0\\u202f]'
+const hyphen = '[\\u2010\\u2011-]'
+const gap = '[ \\u00a0\\u202f\\u2010\\u2011-]'
 /** `again` looks for the next one from the next letter, when what was found is not real. */
 type Rule = [kind: PrivateKind, pattern: RegExp, isReal?: (text: string) => boolean, again?: boolean]
 // The order matters: text found by one rule is not looked at again. Every rule must stay quick on 1 MB of any text.
@@ -354,11 +358,11 @@ const privateRules: Rule[] = [
   ['key', /(?<![\p{L}\p{N}_.-])eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]+/gu],
   ['email', /(?:(?<![\p{L}\p{N}._%+-])(?<!\\(?=[nrt]))|(?<=\\[nrt]))[\p{L}\p{N}._%+-]{1,64}@[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){1,5}/gu],
   // One card in its usual groups, because an expiry date or other numbers can be next to it.
-  ['card', new RegExp(`${startNumber}(?:\\d{13,19}|\\d{4}([ -])\\d{4}\\1\\d{4}\\1\\d{4}|3\\d{3}([ -])\\d{6}\\2\\d{5})${end}`, 'gu'), isCard, true],
-  ['card', new RegExp(`${startNumber}\\d(?:[ -]?\\d){12,18}${end}`, 'gu'), isCard],
-  ['mykad', new RegExp(`${startNumber}\\d{6}(?:-\\d{2}-| \\d{2} |\\d{2})\\d{4}${end}`, 'gu'), isMyKad],
-  ['phone', new RegExp(`${startNumber}(?:\\+?60[ -]?|0)(?:1\\d[ -]?\\d{3,4}[ -]?\\d{4}|[3-9]\\d?[ -]?\\d{3,4}[ -]?\\d{4})${end}`, 'gu')],
-  ['phone', new RegExp(`(?<![\\p{L}\\p{N}])\\+[1-9](?:[ -]?\\d){7,14}${end}`, 'gu')],
+  ['card', new RegExp(`${startNumber}(?:\\d{13,19}|\\d{4}(${gap})\\d{4}\\1\\d{4}\\1\\d{4}|3\\d{3}(${gap})\\d{6}\\2\\d{5})${end}`, 'gu'), isCard, true],
+  ['card', new RegExp(`${startNumber}\\d(?:${gap}?\\d){12,18}${end}`, 'gu'), isCard],
+  ['mykad', new RegExp(`${startNumber}\\d{6}(?:${hyphen}\\d{2}${hyphen}|${space}\\d{2}${space}|\\d{2})\\d{4}${end}`, 'gu'), isMyKad],
+  ['phone', new RegExp(`${startNumber}(?:\\+?60${gap}?|0)(?:1\\d${gap}?\\d{3,4}${gap}?\\d{4}|[3-9]\\d?${gap}?\\d{3,4}${gap}?\\d{4})${end}`, 'gu')],
+  ['phone', new RegExp(`(?<![\\p{L}\\p{N}])\\+[1-9](?:${gap}?\\d){7,14}${end}`, 'gu')],
 ]
 /** The text with private data hidden, and the kinds that were found. */
 function hidePrivate(value: string, kinds: readonly string[], allow: readonly string[]): [string, string[]] {
@@ -405,8 +409,8 @@ function hasSecret(value: string, secret: string): boolean {
   const plain = bare(value)
   if ([wanted, [...wanted].reverse().join(''), rot13(wanted), Buffer.from(secret).toString('hex')].some((form) => plain.includes(form))) return true
   if ((value.match(/[A-Za-z0-9_+/-]{8,}/g) ?? []).some((word) => bare(Buffer.from(word, 'base64').toString('utf8')).includes(wanted))) return true
-  const parts = secret.split('-').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-  return parts.length === 3 && new RegExp(parts.join('[^]{0,80}?'), 'i').test(value)
+  const parts = secret.split('-')
+  return parts.length === 3 && parts.every((part) => bare(part).length >= 3) && new RegExp(parts.map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[^]{0,80}?'), 'i').test(value)
 }
 
 export interface GuardOutputOptions {

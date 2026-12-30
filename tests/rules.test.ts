@@ -34,6 +34,7 @@ test('checks on the answer', () => {
   assert.match(judge('contains', { all: ['30', 'hari'] }, '30 days').reason, /hari/)
   assert.equal(verdict('contains', { none: ['90'] }, 'within 90 days'), 'fail')
   assert.equal(verdict('contains', { none: ['90'] }, 'within 30 days'), 'pass')
+  for (const empty of ['', '  ', null]) assert.equal(verdict('contains', { none: ['90'] }, empty), 'fail', 'an empty answer is not a good one')
 
   assert.equal(verdict('pattern', { pattern: 'rm\\d+\\.\\d{2}', flags: 'i' }, 'Harga RM89.90'), 'pass')
   assert.equal(verdict('pattern', { pattern: '^\\d+$' }, 'abc'), 'fail')

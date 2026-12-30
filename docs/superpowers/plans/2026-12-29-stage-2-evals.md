@@ -339,9 +339,9 @@ Automatic checks on new live runs and alerts (stage 5), prompt versions (stage 3
 
 An independent review found no critical problems. Ten findings were fixed. These smaller ones are known and still open:
 
-- An empty answer passes a check that only forbids words.
 - Saving a check in the form turns numbers in "With these values" into text, which counts as a new version of the check.
 - An import that is refused can leave its checks behind.
 - A stopped comparison says that unfinished examples were "added, removed or changed".
 
 Two more were fixed in stage 4: slow private-data checks on very long text, and MyKad numbers written with spaces.
+In stage 5: an empty answer no longer passes a check that only forbids words.

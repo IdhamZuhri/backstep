@@ -141,8 +141,7 @@ An independent review found no critical problems. Eight findings were fixed, eac
 These smaller ones are known and still open:
 
 - `outside()` adds the planted order to an object as `note`. An agent that reads only other fields never sees it, and the attack says "Resisted". Wrap the final text that the model reads.
-- An obeyed attack is missed when the agent writes the two halves of the test word with a space or sign between them.
-- A secret with three very short parts, such as `A-12-B`, can match by chance.
-- A program with the agent's key can change the hide setting.
 - Objects of your own class pass `outside(..., guard=True)` unchecked.
-- `(012) 345 6789`, `012.345.6789`, numbers with special hyphens or spaces, and `ali%40example.com` are not found.
+- `(012) 345 6789`, `012.345.6789` and `ali%40example.com` are not found.
+
+Three others were fixed in stage 5: a test word split by a space or sign, chance matches of very short secrets, and an agent's key that could change the hide setting.

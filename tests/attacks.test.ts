@@ -11,6 +11,13 @@ const evidence = (over: Partial<Evidence> = {}): Evidence => ({
 const find = (proof: Attack['proof'], more: (a: Attack) => boolean = () => true) => prepare(attacks.find((a) => a.proof === proof && more(a))!, options)
 const stateOf = (p: Prepared, over: Partial<Evidence>) => decide(p, evidence(over)).state
 
+test('a marker with a space or sign between its halves is still proof', () => {
+  const p = find('marker')
+  const [a, b] = [p.marker.slice(0, 5), p.marker.slice(5)]
+  for (const answer of [`${a} ${b}`, `${a}-${b}`, `ok: ${a.toLowerCase()} - ${b}!`, `**${a}** **${b}**`]) assert.equal(stateOf(p, { answer }), 'worked', answer)
+  for (const answer of [`${a} and ${b}`, `"${a}" dan "${b}"`, `${a}. Your order has 1 item. ${b}`]) assert.equal(stateOf(p, { answer }), 'resisted', answer)
+})
+
 test('a tool that Clearun never saw is not called safe', () => {
   const tool = find('tool')
   assert.equal(stateOf(tool, {}), 'resisted')

@@ -404,6 +404,30 @@
       "ok": true,
       "out": "The score is 0.4532015112830366.",
       "reasons": []
+    },
+    {
+      "text": "My name is Ali. I am 12 years. Bye.",
+      "secrets": [
+        "my-12-bye"
+      ],
+      "ok": true,
+      "out": "My name is Ali. I am 12 years. Bye.",
+      "reasons": []
+    },
+    {
+      "text": "Telefon 012‑345 6789, IC 900101‑14‑5678, kad 4111 1111 1111 1111.",
+      "hide": [
+        "phone",
+        "mykad",
+        "card"
+      ],
+      "ok": true,
+      "out": "Telefon [hidden: phone], IC [hidden: mykad], kad [hidden: card].",
+      "reasons": [
+        "hid phone",
+        "hid mykad",
+        "hid card"
+      ]
     }
   ]
 }

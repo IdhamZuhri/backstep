@@ -62,6 +62,7 @@ export function runRule(check: Check, run: RunRow, tree: StepNode[], expected: u
       return decide(same, 'Same as the expected answer', `The answer is "${short(answer)}"`)
     }
     case 'contains': {
+      if (!answer.trim()) return result('fail', 'The answer is empty')
       const text = answer.toLowerCase()
       const has = (word: string) => text.includes(word.toLowerCase())
       const quote = (words: string[]) => words.map((w) => `"${w}"`).join(', ')

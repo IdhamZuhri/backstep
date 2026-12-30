@@ -176,7 +176,11 @@ function routes(deps: AppDeps, ai: LocalAi, runner: Runner, attacker: Attacker):
         const body = (await readJson(req) ?? {}) as { prices?: unknown; keep_days?: unknown; judge_model?: unknown; hide?: unknown }
         if ([body.prices, body.keep_days, body.judge_model, body.hide].every((value) => value === undefined)) throw new HttpError(400, 'Send prices, keep_days, judge_model or hide.')
         if (body.keep_days !== undefined && body.keep_days !== null) checkDays(body.keep_days)
-        if (body.hide !== undefined) saveHide(db, body.hide)
+        if (body.hide !== undefined) {
+          // An agent has the key too, and must not be able to turn hiding off.
+          if (req.headers.origin === undefined) throw new HttpError(403, 'Change this on the pages of Clearun.')
+          saveHide(db, body.hide)
+        }
         if (body.judge_model !== undefined) saveJudgeModel(db, body.judge_model)
         const filled = body.prices === undefined ? 0 : savePrices(db, body)
         if (body.keep_days === undefined) return { ...settings(), filled, deleted: 0 }

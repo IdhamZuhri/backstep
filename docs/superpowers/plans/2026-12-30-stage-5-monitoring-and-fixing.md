@@ -73,8 +73,8 @@ These are known small faults from stages 2 and 4. They matter more now, because 
 
 **Files:** `server/security/proof.ts`, `server/checks/{private,rules}.ts`, `server/http/app.ts`, both kits, and their tests; `tests/guard-cases.json`.
 
-- [ ] Failing tests: an answer `FMTPL 2895` or `FMTPL-2895` proves the marker `FMTPL2895`, but `FMTPL and 2895` does not; the secret `my-12-bye` is not found in `My name is Ali. I am 12 years. Bye.`; `012‑345 6789` with a special hyphen (U+2011) and `012 345 6789` with special spaces (U+00A0, U+202F) are phones; an empty answer fails a check that only forbids words; `PUT /api/settings` with `hide` needs a Clearun page, not only the key
-- [ ] Implement in the server and both kits. For a secret in three parts, each part needs at least 4 letters or numbers to be searched for in pieces. Update the lists of open points in the plans of stages 2 and 4. Commit `fix: close open points of earlier stages`
+- [x] Failing tests: an answer `FMTPL 2895` or `FMTPL-2895` proves the marker `FMTPL2895`, but `FMTPL and 2895` does not; the secret `my-12-bye` is not found in `My name is Ali. I am 12 years. Bye.`; `012‑345 6789` with a special hyphen (U+2011) and `012 345 6789` with special spaces (U+00A0, U+202F) are phones; an empty answer fails a check that only forbids words; `PUT /api/settings` with `hide` needs a Clearun page, not only the key
+- [x] Implement in the server and both kits. For a secret in three parts, each part needs at least 4 letters or numbers to be searched for in pieces. Update the lists of open points in the plans of stages 2 and 4. Commit `fix: close open points of earlier stages`
 
 ### Task 2: Dashboard
 
