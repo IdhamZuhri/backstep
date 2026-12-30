@@ -2,9 +2,12 @@ import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { adviceFor } from '../insights/advice.ts'
 import type { Found } from '../insights/find.ts'
+import { readRef } from '../prompts/text.ts'
 import { InputError } from '../ingest/native.ts'
-import type { Problem, ProblemDetail, ProblemState, RunRow, Suggestion } from '../types.ts'
-import { getCheck } from './evals.ts'
+import type { Problem, ProblemDetail, ProblemState, Retest, RunRow, Suggestion } from '../types.ts'
+import { transaction } from './db.ts'
+import { getCheck, getTarget } from './evals.ts'
+import { fetchPrompt } from './prompts.ts'
 import { previewText } from './read.ts'
 
 const MOST_LISTED = 200
@@ -69,7 +72,7 @@ export function getProblem(db: DatabaseSync, id: string): ProblemDetail | null {
   const { signature, suggestion } = db.prepare('select signature, suggestion from problems where id = ?').get(id) as { signature: string; suggestion: string | null }
   const check = problem.kind === 'check' ? getCheck(db, signature.slice('check|'.length)) : null
   const advice = adviceFor({ kind: problem.kind, signature, detail: first?.detail ?? '' }, check)
-  return { ...problem, advice, suggestion: suggestion === null ? null : JSON.parse(suggestion), step, versions: versions.map((v) => v.version), agent_runs, examples, over_time: parts }
+  return { ...problem, advice, suggestion: suggestion === null ? null : JSON.parse(suggestion), retests: listRetests(db, id), can_ask: getTarget(db, problem.agent) !== null, step, versions: versions.map((v) => v.version), agent_runs, examples, over_time: parts }
 }
 
 export const signatureOf = (db: DatabaseSync, id: string) => db.prepare('select signature from problems where id = ?').get(id)!.signature as string
@@ -80,4 +83,37 @@ export const saveSuggestion = (db: DatabaseSync, id: string, suggestion: Suggest
 export function setProblemState(db: DatabaseSync, id: string, state: ProblemState): boolean {
   if (!['open', 'fixed', 'ignored'].includes(state)) throw new InputError('state must be open, fixed or ignored.')
   return db.prepare('update problems set state = ?, fixed_us = ?, back_us = null where id = ?').run(state, state === 'fixed' ? Date.now() * 1000 : null, id).changes > 0
+}
+
+// --- Retests ---
+
+export const readKey = (db: DatabaseSync, id: string) =>
+  db.prepare('select agent, kind, title, signature from problems where id = ?').get(id) as Pick<Problem, 'agent' | 'kind' | 'title'> & { signature: string } | undefined
+
+export const addRetest = (db: DatabaseSync, experimentId: string, problemId: string, setId: string) =>
+  void db.prepare('insert into retests(experiment_id, problem_id, set_id) values(?, ?, ?)').run(experimentId, problemId, setId)
+
+export const retestSet = (db: DatabaseSync, problemId: string) => db.prepare('select set_id from retests where problem_id = ? order by rowid desc limit 1').get(problemId)?.set_id as string | undefined
+
+export const isRetestOpen = (db: DatabaseSync, problemId: string): boolean =>
+  db.prepare("select 1 from retests r join experiments e on e.id = r.experiment_id where r.problem_id = ? and e.status in ('waiting', 'running')").get(problemId) !== undefined
+
+const listRetests = (db: DatabaseSync, problemId: string): Retest[] =>
+  db.prepare(`select r.experiment_id, r.proven, e.status, e.started_us, e.version, e.prompt, e.total, e.total / e.repeats as questions, count(i.verdict) as done,
+      coalesce(sum(i.verdict = 'pass'), 0) as passed, coalesce(sum(i.verdict = 'fail'), 0) as failed
+    from retests r join experiments e on e.id = r.experiment_id left join experiment_items i on i.experiment_id = e.id where r.problem_id = ? group by r.experiment_id order by r.rowid desc limit 10`)
+    .all(problemId).map((row) => ({ ...row, proven: row.proven === 1 })) as unknown as Retest[]
+
+/** Closes the problem if every try passed and nothing happened in the meantime. Called when any test has ended. */
+export function finishRetest(db: DatabaseSync, experimentId: string): void {
+  transaction(db, () => {
+    const row = db.prepare(`select r.problem_id, e.prompt, e.started_us from retests r join experiments e on e.id = r.experiment_id where e.id = :id and e.status = 'done' and e.total > 0
+      and e.total = (select count(*) from experiment_items where experiment_id = :id and verdict = 'pass')
+      and not exists(select 1 from run_problems where problem_id = r.problem_id and start_us > e.started_us)`).get({ id: experimentId }) as { problem_id: string; prompt: string | null; started_us: number } | undefined
+    if (!row) return
+    const tested = readRef(row.prompt ?? '')
+    if (tested && fetchPrompt(db, tested.name)?.version !== tested.version) return // users still get the old one
+    db.prepare("update problems set state = 'fixed', fixed_us = ?, back_us = null where id = ?").run(row.started_us, row.problem_id)
+    db.prepare('update retests set proven = 1 where experiment_id = ?').run(experimentId)
+  })
 }

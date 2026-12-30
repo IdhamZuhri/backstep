@@ -108,7 +108,7 @@ function routes(deps: AppDeps, ai: LocalAi, runner: Runner, attacker: Attacker):
     ...evalRoutes({ db, ai, runner }),
     ...promptRoutes({ db, ai }),
     ...securityRoutes({ db, attacker }),
-    ...insightRoutes({ db, ai }),
+    ...insightRoutes({ db, ai, runner }),
     { method: 'GET', path: /^\/api\/health$/, handle: () => ({ ok: true, version: packageInfo.version }) },
     {
       method: 'POST', path: /^\/api\/ingest$/, needsKey: true,

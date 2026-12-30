@@ -106,7 +106,7 @@ test('private data is found and never repeated in full', () => {
 test('every kind can be described in one sentence', () => {
   const samples: Partial<Record<CheckKind, Record<string, unknown>>> = {
     contains: { all: ['hari'], none: ['90'] }, pattern: { pattern: 'x' }, tool_used: { tool: 'find_order', values: { id: 1 } }, tool_not_used: { tool: 'issue_refund' },
-    tools_in_order: { tools: ['a', 'b'] }, max_steps: { limit: 1 }, max_seconds: { limit: 5 }, max_cost: { limit: 0.1 }, tone: { tone: 'friendly' }, custom: { rule: 'Balas dalam Bahasa Melayu.' },
+    tools_in_order: { tools: ['a', 'b'] }, max_steps: { limit: 1 }, max_seconds: { limit: 5 }, max_cost: { limit: 0.1 }, tone: { tone: 'friendly' }, custom: { rule: 'Balas dalam Bahasa Melayu.' }, not_again: { signature: 'repeat|a', title: 'a is called again and again' },
   }
   const seen = new Set<string>()
   for (const kind of Object.keys(kinds) as CheckKind[]) {

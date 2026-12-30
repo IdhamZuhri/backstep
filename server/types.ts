@@ -186,7 +186,27 @@ export interface Suggestion {
   at_us: number
 }
 
+/** The questions of a problem, asked again. */
+export interface Retest {
+  experiment_id: string
+  status: Experiment['status']
+  started_us: number
+  version: string | null
+  prompt: string | null
+  questions: number
+  /** All tries. The rest of them is unsure, or not finished. */
+  total: number
+  done: number
+  passed: number
+  failed: number
+  proven: boolean
+}
+
 export interface ProblemDetail extends Problem {
+  /** The newest first. */
+  retests: Retest[]
+  /** Clearun knows how to start the agent. */
+  can_ask: boolean
   advice: Advice
   suggestion: Suggestion | null
   /** Where it began in the newest example. */

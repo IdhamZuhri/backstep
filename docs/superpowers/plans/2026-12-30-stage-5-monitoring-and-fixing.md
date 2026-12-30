@@ -170,8 +170,8 @@ These are known small faults from stages 2 and 4. They matter more now, because 
 - 3 tries for each question. Before is the recorded failing runs, after is the retest: "Before: these 6 questions failed. Now: 18 of 18 tries passed." A second retest is compared with the first by the existing comparison.
 - "Fixed" is set only if every try of every question passed. One unsure or "Not judged" try means "Not proven yet".
 - A question from a longer conversation is marked "Asked without its earlier messages, so it may behave differently".
-- [ ] Failing tests: the sample with `--fault loop` stays open after a retest, and is fixed after the command is changed; empty answer, crash, agent not reached, no steps, Ollama off and a stopped retest never set "Fixed"; a later live failure says "Came back"; an attack or test run never reopens it; the same question is not added twice
-- [ ] Implement. Commit `feat: prove a fix with a retest`
+- [x] Failing tests: the sample with `--fault loop` stays open after a retest, and is fixed after the command is changed; empty answer, crash, agent not reached, no steps, Ollama off and a stopped retest never set "Fixed"; a later live failure says "Came back"; an attack or test run never reopens it; the same question is not added twice
+- [x] Implement. Commit `feat: prove a fix with a retest`
 
 ### Task 9: Proof, documents and end of the project
 

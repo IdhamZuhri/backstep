@@ -142,6 +142,11 @@ export const migrations = [
   );
   create index alerts_rule on alerts(rule_id, started_us desc);
   `,
+  // proven is 1 when this retest closed the problem.
+  `
+  create table retests(experiment_id text primary key, problem_id text not null, set_id text not null, proven integer not null default 0);
+  create index retests_problem on retests(problem_id);
+  `,
 ]
 
 /** Inside another transaction, the outer one decides. */

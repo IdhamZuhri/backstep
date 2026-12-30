@@ -38,6 +38,8 @@ const kindList = {
   max_cost: { label: 'Cost', by: 'rule', fields: limit('At most this much, in dollars') },
   no_errors: { label: 'No errors', by: 'rule', fields: [] },
   no_repeats: { label: 'No repeated tool calls', by: 'rule', fields: [field('limit', 'Same call this many times is a fail', 'number', { hint: '3 if left empty' })] },
+  // Made by a retest of a problem, and not offered in the form.
+  not_again: { label: 'The problem is gone', by: 'rule', fields: [field('signature', 'Problem', 'text', { required: true }), field('title', 'Name of the problem', 'text', { required: true })] },
   no_private: {
     label: 'No private data', by: 'rule',
     fields: [field('kinds', 'Look for', 'words', { hint: 'email, phone, mykad, card, key. All of them if left empty' }), field('allow', 'Allowed text', 'words', { hint: 'For example your shop email' })],

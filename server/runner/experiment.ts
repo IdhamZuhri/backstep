@@ -4,6 +4,7 @@ import { describeCheck } from '../checks/describe.ts'
 import { judgeRun } from '../checks/run.ts'
 import type { Check, Outcome } from '../checks/types.ts'
 import { readRef } from '../prompts/text.ts'
+import { finishRetest } from '../store/problems.ts'
 import { fetchPrompt } from '../store/prompts.ts'
 import { InputError } from '../ingest/native.ts'
 import type { LocalAi } from '../local-ai/ollama.ts'
@@ -159,6 +160,7 @@ export function createRunner({ db, ai, asker, traceWaitMs = 3000 }: RunnerDeps) 
       db.prepare("update experiment_items set status = 'stopped' where experiment_id = ? and status <> 'done'").run(id)
       db.prepare('update experiments set status = ?, ended_us = ? where id = ?').run(stop.signal.aborted ? 'stopped' : 'done', nowUs(), id)
       open.delete(id)
+      finishRetest(db, id)
     })
     open.set(id, { stop, done })
     return id

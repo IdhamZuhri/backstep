@@ -52,6 +52,7 @@ export function saveCheck(db: DatabaseSync, body: { id?: string; name: string } 
   const { id } = given
   const name = readName(given.name, 'check')
   const next = rule(body)
+  if (next.kind === 'not_again') throw new InputError('Only a retest of a problem can make this check.')
   return transaction(db, () => {
     const old = id === undefined ? null : getCheck(db, String(id))
     if (id !== undefined && !old) throw new InputError('This check no longer exists.')

@@ -13,7 +13,7 @@ export interface RuleDraft { kind: CheckKind; form: FormValues }
 export const draftOf = (rule?: CheckRule): RuleDraft => (rule ? { kind: rule.kind, form: toForm(rule) } : { kind: 'contains', form: {} })
 export const ruleOf = (draft: RuleDraft) => fromForm(draft.kind, draft.form)
 
-const names = Object.keys(kinds) as CheckKind[]
+const names = (Object.keys(kinds) as CheckKind[]).filter((kind) => kind !== 'not_again')
 
 /** The kind of a check with its settings, and one sentence that says what it does. */
 export function RuleFields({ value, onChange, tools }: { value: RuleDraft; onChange: (value: RuleDraft) => void; tools: string[] }) {

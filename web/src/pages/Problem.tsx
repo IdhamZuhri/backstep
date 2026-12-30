@@ -1,9 +1,10 @@
-import { useRef, useState, type ReactNode } from 'react'
-import type { ProblemDetail, ProblemState, Suggestion } from '../../../server/types.ts'
+import { useRef, useState, type FormEvent, type ReactNode } from 'react'
+import type { ProblemDetail, ProblemState, Retest, Suggestion } from '../../../server/types.ts'
 import { change, get, useData, withQuery } from '../api.ts'
+import { TargetForm } from '../evals/shared.tsx'
 import { ago, count, fullTime, percent, plural } from '../format.ts'
 import { Link } from '../router.tsx'
-import { useAction } from '../ui/form.tsx'
+import { TextField, useAction } from '../ui/form.tsx'
 import { ColumnChart } from '../ui/LineChart.tsx'
 import { CopyButton, Notice, usePageTitle } from '../ui/parts.tsx'
 
@@ -41,6 +42,54 @@ function Idea({ id, suggestion, reload }: { id: string; suggestion: Suggestion |
         {busy && <button type="button" className="button" onClick={() => stop.current?.abort()}>Stop</button>}
       </div>
       {result}
+    </section>
+  )
+}
+
+const outcome = (r: Retest) =>
+  r.status === 'running' || r.status === 'waiting' ? `Testing: ${r.done} of ${r.total} tries` : r.status === 'stopped' ? 'Stopped, so it proves nothing' : r.proven ? 'Fixed' : r.failed ? 'Not fixed yet' : 'Not proven yet'
+
+/** Asks the failing questions again, three times each. */
+function TestAgain({ problem, reload }: { problem: ProblemDetail; reload: () => void }) {
+  const [version, setVersion] = useState('')
+  const [prompt, setPrompt] = useState('')
+  // Stays open until it is saved, so the answer to a first try can be read.
+  const [unknown, setUnknown] = useState(!problem.can_ask)
+  const { busy, run, result } = useAction()
+  const [last, ...earlier] = problem.retests
+  const open = last?.status === 'running' || last?.status === 'waiting'
+  const start = (event: FormEvent) => {
+    event.preventDefault()
+    void run(async () => {
+      await change('POST', `/api/problems/${encodeURIComponent(problem.id)}/retest`, { version: version.trim() || null, prompt: prompt.trim() || null })
+      reload()
+    })
+  }
+  return (
+    <section className="card">
+      <h2>Test again</h2>
+      {last && (
+        <div className="retest" role="status">
+          <p><b className={last.proven ? 'status-ok' : last.failed ? 'status-error' : ''}>{outcome(last)}</b> <span className="muted">{ago(last.started_us)}{last.version && `, version ${last.version}`}{last.prompt && `, prompt ${last.prompt}`}</span></p>
+          <p>Before: {last.questions === 1 ? 'this question' : `these ${last.questions} questions`} failed. Now: {last.passed} of {last.total} tries passed{last.failed > 0 && `, ${last.failed} failed`}{last.done - last.passed - last.failed > 0 && `, ${last.done - last.passed - last.failed} unsure`}.</p>
+          {last.status === 'done' && !last.proven && last.passed === last.total && <p>{last.prompt ? `Every try passed. The problem stays open until ${last.prompt} is live and tested, or you mark it as fixed.` : 'Every try passed, but the problem happened in a real run in the meantime.'}</p>}
+          {last.proven && problem.state === 'fixed' && <p className="muted">A problem that happens only sometimes can still return. Then it opens again by itself.</p>}
+          <p><Link to={withQuery(`/experiments/${last.experiment_id}`, { before: earlier[0]?.experiment_id })}>{open ? 'Watch the answers' : earlier.length ? 'See the answers, compared with the test before' : 'See the answers'}</Link></p>
+        </div>
+      )}
+      {unknown ? (
+        <><p>After your change, Clearun can ask the failing questions again. First tell it how to reach {problem.agent}.</p><TargetForm agent={problem.agent} onSaved={() => { setUnknown(false); reload() }} /></>
+      ) : (
+        <form className="form" onSubmit={start}>
+          <p className="muted">After your change, Clearun asks up to 10 of the failing questions again, 3 times each. The problem is closed only if every try passes. Your agent really runs, with all its tools.</p>
+          <div className="rule-fields">
+            <TextField label="Version of your agent (optional)" value={version} onChange={setVersion} />
+            <TextField label="Prompt version (optional)" placeholder="support@3" value={prompt} onChange={setPrompt} />
+          </div>
+          <div className="row"><button type="submit" className="button primary" disabled={busy || open}>{open ? 'Testing...' : 'Test again'}</button></div>
+          {result}
+        </form>
+      )}
     </section>
   )
 }
@@ -113,6 +162,8 @@ export function Problem({ id, missing }: { id: string; missing: ReactNode }) {
           <ol className="steps-list">{advice.steps.map((text) => <li key={text}>{text}</li>)}</ol>
         </section>
       </div>
+
+      <TestAgain problem={problem} reload={reload} />
 
       <div className="two-columns">
         <Idea id={id} suggestion={problem.suggestion} reload={reload} />

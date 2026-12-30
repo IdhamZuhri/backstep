@@ -24,6 +24,7 @@ export function describeCheck({ kind, config: c }: CheckRule): string {
       case 'max_cost': return `the run costs at most $${c.limit as number}`
       case 'no_errors': return 'the run and all its steps finish without an error'
       case 'no_repeats': return `no tool gets the same call ${count(c.limit ?? 3, 'time')} or more`
+      case 'not_again': return `the run ends well, and this does not happen again: ${c.title as string}`
       case 'no_private': return `the answer has no ${c.kinds ? (c.kinds as string[]).join(', ') : 'email, phone, MyKad or card number, or secret key'}${c.allow ? `, except ${list(c.allow)}` : ''}`
       case 'facts': return 'everything in the answer is supported by what the tools returned'
       case 'same_meaning': return 'the answer means the same as the expected answer, with the same numbers and dates'

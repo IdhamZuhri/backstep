@@ -28,6 +28,7 @@ const checkAdvice: Record<CheckKind, string[]> = {
   tool_used: ['Look at what the model was told about the tool. Its description must say when to use it.', 'Say in the instructions that the answer must come from the tool.', 'Check that the tool was offered to the model in this run.'],
   tool_not_used: ['Look at the step before the tool was called, to see why it was chosen.', 'Say in the instructions when the tool must not be used.', 'For a tool that changes something, ask the person first, in your code and not only in the instructions.'],
   tools_in_order: ['Look at the steps to see which tool is missing or too early.', 'If the order always matters, let your code call the tools in that order.'],
+  not_again: ['Open the test result to see which try still fails.', 'Compare that try with one that passed.'],
   max_steps: ['Look for steps that do the same thing twice.', 'Return more in one tool call, so fewer calls are needed.', 'Set a limit in your code, and give the best answer so far when it is reached.'],
   max_seconds: ['Open the timeline of an example to see which step takes the most time.', 'Do steps that do not need each other at the same time.', 'Use a smaller model or a shorter text for the slow step.'],
   max_cost: ['Look at which model step uses the most tokens.', 'Send less old text and shorter tool results to the model.', 'Use a cheaper model for simple steps.'],

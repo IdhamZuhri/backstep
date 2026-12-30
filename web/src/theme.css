@@ -460,3 +460,5 @@ fieldset.plain { display: contents; }
 .idea dt { font-weight: 600; margin-top: 8px; }
 .idea dd { margin: 2px 0 0; overflow-wrap: anywhere; }
 .idea + p { margin-top: 12px; }
+.retest { margin-bottom: 16px; }
+.retest p { margin: 4px 0; }

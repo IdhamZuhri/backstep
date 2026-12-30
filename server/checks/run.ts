@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { LocalAi } from '../local-ai/ollama.ts'
 import { listResults, saveResults } from '../store/evals.ts'
+import { runAgain } from '../insights/again.ts'
 import { getRun } from '../store/read.ts'
 import type { ResultRow } from '../types.ts'
 import { runJudge } from './judge.ts'
@@ -14,7 +15,7 @@ export async function judgeRun(db: DatabaseSync, ai: LocalAi, runId: string, che
   const { run, tree } = found
   const results = []
   for (const check of checks) {
-    const outcome = kinds[check.kind].by === 'rule' ? runRule(check, run, tree, expected) : await runJudge(check, run, tree, expected, ai, signal)
+    const outcome = check.kind === 'not_again' ? runAgain(check, run, tree, expected) : kinds[check.kind].by === 'rule' ? runRule(check, run, tree, expected) : await runJudge(check, run, tree, expected, ai, signal)
     results.push({ check, outcome })
   }
   return results
